@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "resolved_at": "2026-07-16",
+  "dependencies": [
+    {
+      "name": "Presidio",
+      "repository": "https://github.com/data-privacy-stack/presidio",
+      "commit": "517d13eee659794ed3a55d188752d014be574c2a",
+      "license": "MIT",
+      "role": "PII detection and classification"
+    },
+    {
+      "name": "Docling",
+      "repository": "https://github.com/docling-project/docling",
+      "commit": "e548307e8d32bb197c787b1f2998a87bafbc743b",
+      "license": "MIT",
+      "role": "office and complex-document parsing"
+    },
+    {
+      "name": "PaddleOCR",
+      "repository": "https://github.com/PaddlePaddle/PaddleOCR",
+      "commit": "211989f046cc1878460f9e65574690c00a127a1a",
+      "license": "Apache-2.0",
+      "role": "OCR for scanned pages"
+    }
+  ]
+}
