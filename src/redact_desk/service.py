@@ -119,17 +119,21 @@ class RedactionService:
         if record.status not in {DocumentStatus.ANALYZED, DocumentStatus.REVIEWED}:
             raise WorkflowError("Document must be analyzed before review.")
 
-        await self.store.apply_decisions(document_id, request.decisions)
+        await self.store.apply_decisions(
+            document_id,
+            request.decisions,
+            request.reviewer,
+        )
         candidates = await self.store.list_candidates(document_id)
         pending = [item for item in candidates if item.decision is None]
         status = DocumentStatus.REVIEWED if not pending else DocumentStatus.ANALYZED
         await self.store.update_document(document_id, status=status)
-        reviewers = sorted({item.reviewer for item in request.decisions})
         await self.store.append_audit(
             document_id,
-            "candidates.reviewed",
-            ", ".join(reviewers),
+            "document.review_attested",
+            request.reviewer,
             {
+                "attestation": request.attestation,
                 "decision_count": len(request.decisions),
                 "pending_count": len(pending),
             },
