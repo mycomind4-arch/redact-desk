@@ -1,0 +1,21 @@
+services:
+  api:
+    build:
+      context: .
+      args:
+        INSTALL_FULL_ENGINES: ${INSTALL_FULL_ENGINES:-false}
+    environment:
+      REDACT_DESK_ENV: ${REDACT_DESK_ENV:-development}
+      REDACT_DESK_DATABASE_PATH: /data/redact-desk.db
+      REDACT_DESK_STORAGE_ROOT: /data/files
+      REDACT_DESK_MAX_UPLOAD_MB: ${REDACT_DESK_MAX_UPLOAD_MB:-50}
+      REDACT_DESK_RENDER_SCALE: ${REDACT_DESK_RENDER_SCALE:-2.0}
+      REDACT_DESK_LOG_LEVEL: ${REDACT_DESK_LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    volumes:
+      - redact_desk_data:/data
+    restart: unless-stopped
+
+volumes:
+  redact_desk_data:
