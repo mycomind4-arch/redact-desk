@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "redact-desk"
+version = "0.1.0"
+description = "Review-gated permanent document redaction"
+requires-python = ">=3.11"
+dependencies = [
+  "aiosqlite>=0.20,<1",
+  "fastapi>=0.115,<1",
+  "pdfplumber>=0.11,<1",
+  "pillow>=11,<13",
+  "pydantic>=2.10,<3",
+  "pydantic-settings>=2.7,<3",
+  "pypdfium2>=4.30,<5",
+  "python-multipart>=0.0.20,<1",
+  "uvicorn[standard]>=0.34,<1"
+]
+
+[project.optional-dependencies]
+engines = [
+  "presidio-analyzer @ git+https://github.com/data-privacy-stack/presidio.git@517d13eee659794ed3a55d188752d014be574c2a#subdirectory=presidio-analyzer",
+  "presidio-anonymizer @ git+https://github.com/data-privacy-stack/presidio.git@517d13eee659794ed3a55d188752d014be574c2a#subdirectory=presidio-anonymizer",
+  "docling @ git+https://github.com/docling-project/docling.git@e548307e8d32bb197c787b1f2998a87bafbc743b",
+  "paddleocr @ git+https://github.com/PaddlePaddle/PaddleOCR.git@211989f046cc1878460f9e65574690c00a127a1a"
+]
+dev = [
+  "pytest>=8.3,<9",
+  "pytest-asyncio>=0.25,<1",
+  "ruff>=0.9,<1"
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
