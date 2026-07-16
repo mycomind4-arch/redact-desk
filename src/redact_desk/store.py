@@ -4,7 +4,7 @@ from pathlib import Path
 
 import aiosqlite
 
-from .models import Candidate, DecisionAction, DocumentRecord, DocumentStatus, ReviewDecision
+from .models import Candidate, DocumentRecord, DocumentStatus, ReviewDecision
 
 
 def utc_now() -> str:
@@ -166,6 +166,7 @@ class Store:
         self,
         document_id: str,
         decisions: list[ReviewDecision],
+        reviewer: str,
     ) -> None:
         known = {candidate.id for candidate in await self.list_candidates(document_id)}
         unknown = [item.candidate_id for item in decisions if item.candidate_id not in known]
@@ -184,7 +185,7 @@ class Store:
                     (
                         item.action.value,
                         item.reason_code,
-                        item.reviewer,
+                        reviewer,
                         reviewed_at,
                         item.candidate_id,
                         document_id,
