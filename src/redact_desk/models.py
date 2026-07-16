@@ -52,11 +52,12 @@ class ReviewDecision(BaseModel):
     candidate_id: str
     action: DecisionAction
     reason_code: str = Field(min_length=2, max_length=120)
-    reviewer: str = Field(min_length=2, max_length=160)
 
 
 class ReviewRequest(BaseModel):
-    decisions: list[ReviewDecision] = Field(min_length=1, max_length=1000)
+    reviewer: str = Field(min_length=2, max_length=160)
+    attestation: str = Field(min_length=10, max_length=500)
+    decisions: list[ReviewDecision] = Field(default_factory=list, max_length=1000)
 
 
 class AnalysisResponse(BaseModel):
