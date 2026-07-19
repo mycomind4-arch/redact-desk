@@ -1,11 +1,20 @@
 import json
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import AsyncIterator
+from uuid import uuid4
 
 import aiosqlite
 
 from .migrations import migrate_database
-from .models import Candidate, DocumentRecord, DocumentStatus, ReviewDecision
+from .models import (
+    Candidate,
+    DocumentRecord,
+    DocumentStatus,
+    OrganizationRecord,
+    ReviewDecision,
+)
 
 
 def utc_now() -> str:
@@ -16,21 +25,76 @@ class Store:
     def __init__(self, database_path: str):
         self.database_path = database_path
 
+    @asynccontextmanager
+    async def _connect(self) -> AsyncIterator[aiosqlite.Connection]:
+        async with aiosqlite.connect(self.database_path) as database:
+            database.row_factory = aiosqlite.Row
+            await database.execute("PRAGMA foreign_keys = ON")
+            yield database
+
     async def initialize(self) -> None:
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         await migrate_database(self.database_path)
 
-    async def create_document(self, record: DocumentRecord) -> None:
-        async with aiosqlite.connect(self.database_path) as database:
+    async def create_organization(self, slug: str, display_name: str) -> OrganizationRecord:
+        record = OrganizationRecord(
+            id=f"org_{uuid4().hex}",
+            slug=slug,
+            display_name=display_name,
+            active=True,
+            created_at=datetime.now(timezone.utc),
+        )
+        async with self._connect() as database:
             await database.execute(
                 """
-                INSERT INTO documents(
-                    id, original_filename, original_sha256, status,
-                    page_count, output_sha256, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO organizations(id, slug, display_name, active, created_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 (
                     record.id,
+                    record.slug,
+                    record.display_name,
+                    int(record.active),
+                    record.created_at.isoformat(),
+                ),
+            )
+            await database.commit()
+        return record
+
+    async def get_organization_by_slug(self, slug: str) -> OrganizationRecord | None:
+        async with self._connect() as database:
+            row = await (
+                await database.execute(
+                    "SELECT id, slug, display_name, active, created_at FROM organizations WHERE slug = ?",
+                    (slug,),
+                )
+            ).fetchone()
+        return OrganizationRecord.model_validate(dict(row)) if row else None
+
+    async def get_organization(self, organization_id: str) -> OrganizationRecord | None:
+        async with self._connect() as database:
+            row = await (
+                await database.execute(
+                    "SELECT id, slug, display_name, active, created_at FROM organizations WHERE id = ?",
+                    (organization_id,),
+                )
+            ).fetchone()
+        return OrganizationRecord.model_validate(dict(row)) if row else None
+
+    async def create_document(self, organization_id: str, record: DocumentRecord) -> None:
+        if record.organization_id != organization_id:
+            raise ValueError("Document organization does not match the authenticated scope.")
+        async with self._connect() as database:
+            await database.execute(
+                """
+                INSERT INTO documents(
+                    id, organization_id, original_filename, original_sha256, status,
+                    page_count, output_sha256, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.id,
+                    organization_id,
                     record.original_filename,
                     record.original_sha256,
                     record.status.value,
@@ -42,18 +106,21 @@ class Store:
             )
             await database.commit()
 
-    async def get_document(self, document_id: str) -> DocumentRecord | None:
-        async with aiosqlite.connect(self.database_path) as database:
-            database.row_factory = aiosqlite.Row
-            cursor = await database.execute(
-                "SELECT * FROM documents WHERE id = ?",
-                (document_id,),
-            )
-            row = await cursor.fetchone()
-            return DocumentRecord.model_validate(dict(row)) if row else None
+    async def get_document(
+        self, organization_id: str, document_id: str
+    ) -> DocumentRecord | None:
+        async with self._connect() as database:
+            row = await (
+                await database.execute(
+                    "SELECT * FROM documents WHERE organization_id = ? AND id = ?",
+                    (organization_id, document_id),
+                )
+            ).fetchone()
+        return DocumentRecord.model_validate(dict(row)) if row else None
 
     async def update_document(
         self,
+        organization_id: str,
         document_id: str,
         *,
         status: DocumentStatus,
@@ -61,7 +128,7 @@ class Store:
         output_sha256: str | None = None,
     ) -> DocumentRecord:
         now = utc_now()
-        async with aiosqlite.connect(self.database_path) as database:
+        async with self._connect() as database:
             await database.execute(
                 """
                 UPDATE documents SET
@@ -69,49 +136,81 @@ class Store:
                     page_count = COALESCE(?, page_count),
                     output_sha256 = COALESCE(?, output_sha256),
                     updated_at = ?
-                WHERE id = ?
+                WHERE organization_id = ? AND id = ?
                 """,
-                (status.value, page_count, output_sha256, now, document_id),
+                (
+                    status.value,
+                    page_count,
+                    output_sha256,
+                    now,
+                    organization_id,
+                    document_id,
+                ),
             )
+            changed = await (await database.execute("SELECT changes()" )).fetchone()
+            if changed is None or changed[0] == 0:
+                await database.rollback()
+                raise KeyError(document_id)
             await database.commit()
-        record = await self.get_document(document_id)
+        record = await self.get_document(organization_id, document_id)
         if record is None:
             raise KeyError(document_id)
         return record
 
-    async def replace_candidates(self, document_id: str, candidates: list[Candidate]) -> None:
-        async with aiosqlite.connect(self.database_path) as database:
-            await database.execute("DELETE FROM candidates WHERE document_id = ?", (document_id,))
-            await database.executemany(
-                """
-                INSERT INTO candidates(
-                    id, document_id, page_number, entity_type, text_preview,
-                    score, boxes_json, decision, reason_code, reviewer, reviewed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)
-                """,
-                [
-                    (
-                        item.id,
-                        item.document_id,
-                        item.page_number,
-                        item.entity_type,
-                        item.text_preview,
-                        item.score,
-                        json.dumps([box.model_dump() for box in item.boxes]),
-                    )
-                    for item in candidates
-                ],
+    async def replace_candidates(
+        self,
+        organization_id: str,
+        document_id: str,
+        candidates: list[Candidate],
+    ) -> None:
+        async with self._connect() as database:
+            await database.execute(
+                "DELETE FROM candidates WHERE organization_id = ? AND document_id = ?",
+                (organization_id, document_id),
             )
+            if candidates:
+                await database.executemany(
+                    """
+                    INSERT INTO candidates(
+                        id, organization_id, document_id, page_number, entity_type,
+                        text_preview, score, boxes_json, decision, reason_code,
+                        reviewer, reviewed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            item.id,
+                            organization_id,
+                            document_id,
+                            item.page_number,
+                            item.entity_type,
+                            item.text_preview,
+                            item.score,
+                            json.dumps([box.model_dump() for box in item.boxes]),
+                            item.decision.value if item.decision else None,
+                            item.reason_code,
+                            item.reviewer,
+                            item.reviewed_at.isoformat() if item.reviewed_at else None,
+                        )
+                        for item in candidates
+                    ],
+                )
             await database.commit()
 
-    async def list_candidates(self, document_id: str) -> list[Candidate]:
-        async with aiosqlite.connect(self.database_path) as database:
-            database.row_factory = aiosqlite.Row
-            cursor = await database.execute(
-                "SELECT * FROM candidates WHERE document_id = ? ORDER BY page_number, id",
-                (document_id,),
-            )
-            rows = await cursor.fetchall()
+    async def list_candidates(
+        self, organization_id: str, document_id: str
+    ) -> list[Candidate]:
+        async with self._connect() as database:
+            rows = await (
+                await database.execute(
+                    """
+                    SELECT * FROM candidates
+                    WHERE organization_id = ? AND document_id = ?
+                    ORDER BY page_number, id
+                    """,
+                    (organization_id, document_id),
+                )
+            ).fetchall()
         results = []
         for row in rows:
             data = dict(row)
@@ -121,60 +220,80 @@ class Store:
 
     async def apply_decisions(
         self,
+        organization_id: str,
         document_id: str,
         decisions: list[ReviewDecision],
         reviewer: str,
     ) -> None:
-        known = {candidate.id for candidate in await self.list_candidates(document_id)}
+        known = {
+            candidate.id
+            for candidate in await self.list_candidates(organization_id, document_id)
+        }
         unknown = [item.candidate_id for item in decisions if item.candidate_id not in known]
         if unknown:
             raise ValueError(f"Unknown candidate IDs: {', '.join(unknown)}")
 
-        async with aiosqlite.connect(self.database_path) as database:
+        async with self._connect() as database:
             for item in decisions:
-                reviewed_at = utc_now()
                 await database.execute(
                     """
                     UPDATE candidates SET
                         decision = ?, reason_code = ?, reviewer = ?, reviewed_at = ?
-                    WHERE id = ? AND document_id = ?
+                    WHERE organization_id = ? AND document_id = ? AND id = ?
                     """,
                     (
                         item.action.value,
                         item.reason_code,
                         reviewer,
-                        reviewed_at,
-                        item.candidate_id,
+                        utc_now(),
+                        organization_id,
                         document_id,
+                        item.candidate_id,
                     ),
                 )
             await database.commit()
 
     async def append_audit(
         self,
+        organization_id: str,
         document_id: str,
         event_type: str,
         actor: str,
         payload: dict,
+        credential_id: str | None,
     ) -> None:
-        async with aiosqlite.connect(self.database_path) as database:
+        async with self._connect() as database:
             await database.execute(
                 """
-                INSERT INTO audit_events(document_id, event_type, actor, payload_json, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO audit_events(
+                    organization_id, document_id, event_type, actor,
+                    credential_id, payload_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (document_id, event_type, actor, json.dumps(payload), utc_now()),
+                (
+                    organization_id,
+                    document_id,
+                    event_type,
+                    actor,
+                    credential_id,
+                    json.dumps(payload, sort_keys=True),
+                    utc_now(),
+                ),
             )
             await database.commit()
 
-    async def list_audit(self, document_id: str) -> list[dict]:
-        async with aiosqlite.connect(self.database_path) as database:
-            database.row_factory = aiosqlite.Row
-            cursor = await database.execute(
-                """
-                SELECT sequence, event_type, actor, payload_json, created_at
-                FROM audit_events WHERE document_id = ? ORDER BY sequence
-                """,
-                (document_id,),
-            )
-            return [dict(row) for row in await cursor.fetchall()]
+    async def list_audit(self, organization_id: str, document_id: str) -> list[dict]:
+        async with self._connect() as database:
+            rows = await (
+                await database.execute(
+                    """
+                    SELECT sequence, organization_id, document_id, event_type, actor,
+                           credential_id, payload_json, created_at
+                    FROM audit_events
+                    WHERE organization_id = ? AND document_id = ?
+                    ORDER BY sequence
+                    """,
+                    (organization_id, document_id),
+                )
+            ).fetchall()
+        return [dict(row) for row in rows]
