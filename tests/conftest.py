@@ -4,8 +4,11 @@ from io import BytesIO
 import pytest
 import pytest_asyncio
 from fastapi import UploadFile
+from fastapi.testclient import TestClient
 from starlette.datastructures import Headers
 
+from redact_desk.api import create_app
+from redact_desk.auth import generate_credential
 from redact_desk.config import Settings
 from redact_desk.models import (
     AuthMode,
@@ -158,3 +161,109 @@ def seed_document_with_candidate_and_audit(document_record, candidate_record):
         )
 
     return seed
+
+
+@pytest.fixture
+def api_settings(tmp_path, pepper) -> Settings:
+    return Settings(
+        env="test",
+        auth_mode=AuthMode.API_KEY,
+        api_key_pepper=pepper,
+        database_path=str(tmp_path / "api-redact-desk.db"),
+        storage_root=str(tmp_path / "api-files"),
+    )
+
+
+@pytest_asyncio.fixture
+async def api_store(api_settings: Settings) -> Store:
+    instance = Store(api_settings.database_path)
+    await instance.initialize()
+    return instance
+
+
+@pytest_asyncio.fixture
+async def api_context(api_store: Store, pepper: str):
+    first = await api_store.create_organization("first", "First Agency")
+    second = await api_store.create_organization("second", "Second Agency")
+    reviewer = await generate_credential(
+        api_store, first, AuthRole.REVIEWER, "First Reviewer", pepper
+    )
+    release_manager = await generate_credential(
+        api_store, first, AuthRole.RELEASE_MANAGER, "First Release Manager", pepper
+    )
+    second_manager = await generate_credential(
+        api_store, second, AuthRole.RELEASE_MANAGER, "Second Release Manager", pepper
+    )
+    return {
+        "first": first,
+        "second": second,
+        "reviewer": reviewer,
+        "release_manager": release_manager,
+        "second_manager": second_manager,
+    }
+
+
+@pytest.fixture
+def api_app(api_settings: Settings, api_store: Store):
+    return create_app(api_settings, api_store)
+
+
+@pytest.fixture
+def api_key_client(api_app):
+    with TestClient(api_app) as client:
+        yield client
+
+
+@pytest.fixture
+def reviewer_client(api_app, api_context):
+    with TestClient(
+        api_app,
+        headers={"Authorization": f"Bearer {api_context['reviewer'].plaintext}"},
+    ) as client:
+        yield client
+
+
+@pytest.fixture
+def release_manager_client(api_app, api_context):
+    with TestClient(
+        api_app,
+        headers={"Authorization": f"Bearer {api_context['release_manager'].plaintext}"},
+    ) as client:
+        yield client
+
+
+@pytest.fixture
+def second_client(api_app, api_context):
+    with TestClient(
+        api_app,
+        headers={"Authorization": f"Bearer {api_context['second_manager'].plaintext}"},
+    ) as client:
+        yield client
+
+
+@pytest_asyncio.fixture
+async def reviewed_document_id(
+    api_store: Store,
+    api_context,
+    document_record,
+    candidate_record,
+) -> str:
+    organization_id = api_context["first"].id
+    record = document_record(
+        organization_id=organization_id,
+        document_id="reviewed-api-document",
+    ).model_copy(update={"status": DocumentStatus.REVIEWED})
+    await api_store.create_document(organization_id, record)
+    candidate = candidate_record(
+        organization_id=organization_id,
+        document_id=record.id,
+        candidate_id="reviewed-api-candidate",
+    ).model_copy(
+        update={
+            "decision": "keep",
+            "reason_code": "PUBLIC",
+            "reviewer": "First Reviewer",
+        }
+    )
+    await api_store.replace_candidates(organization_id, record.id, [candidate])
+    return record.id
