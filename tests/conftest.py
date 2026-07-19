@@ -1,16 +1,22 @@
 from datetime import datetime, timezone
+from io import BytesIO
 
 import pytest
 import pytest_asyncio
+from fastapi import UploadFile
+from starlette.datastructures import Headers
 
 from redact_desk.config import Settings
 from redact_desk.models import (
     AuthMode,
+    AuthRole,
     BoundingBox,
     Candidate,
     DocumentRecord,
     DocumentStatus,
+    Principal,
 )
+from redact_desk.service import RedactionService
 from redact_desk.store import Store
 
 
@@ -34,6 +40,60 @@ async def store(settings: Settings) -> Store:
     instance = Store(settings.database_path)
     await instance.initialize()
     return instance
+
+
+@pytest.fixture
+def service(settings: Settings, store: Store) -> RedactionService:
+    settings.ensure_directories()
+    return RedactionService(settings, store)
+
+
+@pytest.fixture
+def reviewer_principal() -> Principal:
+    return Principal(
+        organization_id="org_local",
+        organization_slug="local",
+        actor="Records Reviewer",
+        role=AuthRole.REVIEWER,
+        credential_id=None,
+        auth_mode=AuthMode.LOCAL,
+    )
+
+
+@pytest.fixture
+def release_manager_principal() -> Principal:
+    return Principal(
+        organization_id="org_local",
+        organization_slug="local",
+        actor="Release Manager",
+        role=AuthRole.RELEASE_MANAGER,
+        credential_id=None,
+        auth_mode=AuthMode.LOCAL,
+    )
+
+
+@pytest.fixture
+def other_principal() -> Principal:
+    return Principal(
+        organization_id="org_other",
+        organization_slug="other",
+        actor="Other Reviewer",
+        role=AuthRole.REVIEWER,
+        credential_id=None,
+        auth_mode=AuthMode.LOCAL,
+    )
+
+
+@pytest.fixture
+def pdf_upload():
+    def factory(content: bytes = b"%PDF-1.4\n% synthetic test\n") -> UploadFile:
+        return UploadFile(
+            file=BytesIO(content),
+            filename="source.pdf",
+            headers=Headers({"content-type": "application/pdf"}),
+        )
+
+    return factory
 
 
 @pytest.fixture
