@@ -36,7 +36,12 @@ def _page_text_map(words: list[dict]) -> tuple[str, list[tuple[int, int, dict]]]
     return "".join(parts), mapping
 
 
-def analyze_pdf(path: Path, document_id: str, detector: Detector) -> tuple[int, list[Candidate]]:
+def analyze_pdf(
+    path: Path,
+    organization_id: str,
+    document_id: str,
+    detector: Detector,
+) -> tuple[int, list[Candidate]]:
     candidates: list[Candidate] = []
     with pdfplumber.open(path) as pdf:
         page_count = len(pdf.pages)
@@ -67,7 +72,7 @@ def analyze_pdf(path: Path, document_id: str, detector: Detector) -> tuple[int, 
                 ]
                 identity = sha256(
                     (
-                        f"{document_id}|{page_index + 1}|{detection.start}|"
+                        f"{organization_id}|{document_id}|{page_index + 1}|{detection.start}|"
                         f"{detection.end}|{detection.entity_type}"
                     ).encode("utf-8")
                 ).hexdigest()[:24]
@@ -76,6 +81,7 @@ def analyze_pdf(path: Path, document_id: str, detector: Detector) -> tuple[int, 
                 candidates.append(
                     Candidate(
                         id=identity,
+                        organization_id=organization_id,
                         document_id=document_id,
                         page_number=page_index + 1,
                         entity_type=detection.entity_type,
