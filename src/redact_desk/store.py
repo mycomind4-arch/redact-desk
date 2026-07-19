@@ -9,6 +9,7 @@ import aiosqlite
 
 from .migrations import migrate_database
 from .models import (
+    ApiKeyRecord,
     Candidate,
     DocumentRecord,
     DocumentStatus,
@@ -80,6 +81,104 @@ class Store:
                 )
             ).fetchone()
         return OrganizationRecord.model_validate(dict(row)) if row else None
+
+    async def list_organizations(self) -> list[OrganizationRecord]:
+        async with self._connect() as database:
+            rows = await (
+                await database.execute(
+                    """
+                    SELECT id, slug, display_name, active, created_at
+                    FROM organizations ORDER BY slug
+                    """
+                )
+            ).fetchall()
+        return [OrganizationRecord.model_validate(dict(row)) for row in rows]
+
+    async def create_api_key(self, record: ApiKeyRecord) -> None:
+        organization = await self.get_organization(record.organization_id)
+        if organization is None or not organization.active:
+            raise ValueError("Credentials require an active organization.")
+        async with self._connect() as database:
+            await database.execute(
+                """
+                INSERT INTO api_keys(
+                    id, organization_id, key_prefix, key_digest, role, actor_label,
+                    active, created_at, last_used_at, revoked_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.id,
+                    record.organization_id,
+                    record.key_prefix,
+                    record.key_digest,
+                    record.role.value,
+                    record.actor_label,
+                    int(record.active),
+                    record.created_at.isoformat(),
+                    record.last_used_at.isoformat() if record.last_used_at else None,
+                    record.revoked_at.isoformat() if record.revoked_at else None,
+                ),
+            )
+            await database.commit()
+
+    async def get_api_key_by_prefix(self, prefix: str) -> ApiKeyRecord | None:
+        async with self._connect() as database:
+            row = await (
+                await database.execute(
+                    "SELECT * FROM api_keys WHERE key_prefix = ?",
+                    (prefix,),
+                )
+            ).fetchone()
+        return ApiKeyRecord.model_validate(dict(row)) if row else None
+
+    async def mark_api_key_used(self, key_id: str) -> None:
+        async with self._connect() as database:
+            await database.execute(
+                "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
+                (utc_now(), key_id),
+            )
+            await database.commit()
+
+    async def list_api_keys(
+        self, organization_id: str | None = None
+    ) -> list[ApiKeyRecord]:
+        async with self._connect() as database:
+            if organization_id is None:
+                rows = await (
+                    await database.execute("SELECT * FROM api_keys ORDER BY created_at, id")
+                ).fetchall()
+            else:
+                rows = await (
+                    await database.execute(
+                        """
+                        SELECT * FROM api_keys
+                        WHERE organization_id = ? ORDER BY created_at, id
+                        """,
+                        (organization_id,),
+                    )
+                ).fetchall()
+        return [ApiKeyRecord.model_validate(dict(row)) for row in rows]
+
+    async def revoke_api_key(self, prefix: str) -> bool:
+        async with self._connect() as database:
+            row = await (
+                await database.execute(
+                    "SELECT id, revoked_at FROM api_keys WHERE key_prefix = ?",
+                    (prefix,),
+                )
+            ).fetchone()
+            if row is None:
+                return False
+            if row["revoked_at"] is None:
+                await database.execute(
+                    """
+                    UPDATE api_keys SET active = 0, revoked_at = ?
+                    WHERE key_prefix = ?
+                    """,
+                    (utc_now(), prefix),
+                )
+                await database.commit()
+            return True
 
     async def create_document(self, organization_id: str, record: DocumentRecord) -> None:
         if record.organization_id != organization_id:
@@ -263,6 +362,18 @@ class Store:
         credential_id: str | None,
     ) -> None:
         async with self._connect() as database:
+            if credential_id is not None:
+                key = await (
+                    await database.execute(
+                        """
+                        SELECT 1 FROM api_keys
+                        WHERE organization_id = ? AND id = ?
+                        """,
+                        (organization_id, credential_id),
+                    )
+                ).fetchone()
+                if key is None:
+                    raise ValueError("Audit credential does not belong to the organization.")
             await database.execute(
                 """
                 INSERT INTO audit_events(
