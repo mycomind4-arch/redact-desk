@@ -39,10 +39,13 @@ class Settings(BaseSettings):
         normalized_env = self.env.strip().lower()
         if normalized_env not in {"development", "test"} and self.auth_mode is not AuthMode.API_KEY:
             raise ValueError("Non-development environments require auth_mode=api_key.")
-        if self.auth_mode is AuthMode.API_KEY and self.api_key_pepper is None:
+
+        pepper = self.api_key_pepper.get_secret_value().strip() if self.api_key_pepper else ""
+        if self.auth_mode is AuthMode.API_KEY and not pepper:
             raise ValueError(
                 "API-key mode requires a configured pepper in REDACT_DESK_API_KEY_PEPPER."
             )
+
         if normalized_env not in {"development", "test"}:
             if Path(self.database_path) == Path("./data/redact-desk.db"):
                 raise ValueError("Production must configure an explicit database path.")
