@@ -99,9 +99,13 @@ class RedactionService:
                 principal.credential_id,
             )
         except Exception:
-            if created:
-                await self.store.delete_document(principal.organization_id, document_id)
-            path.unlink(missing_ok=True)
+            try:
+                if created:
+                    await self.store.delete_document(
+                        principal.organization_id, document_id
+                    )
+            finally:
+                path.unlink(missing_ok=True)
             raise
         return record
 
@@ -236,13 +240,17 @@ class RedactionService:
             }
             self._write_manifest(manifest_path, json.dumps(manifest, indent=2))
         except Exception:
-            if audit_sequence is not None:
-                await self.store.rollback_render(
-                    principal.organization_id, document_id, audit_sequence
+            try:
+                if audit_sequence is not None:
+                    await self.store.rollback_render(
+                        principal.organization_id, document_id, audit_sequence
+                    )
+            finally:
+                output_path.unlink(missing_ok=True)
+                manifest_path.unlink(missing_ok=True)
+                manifest_path.with_name(f".{manifest_path.name}.tmp").unlink(
+                    missing_ok=True
                 )
-            output_path.unlink(missing_ok=True)
-            manifest_path.unlink(missing_ok=True)
-            manifest_path.with_name(f".{manifest_path.name}.tmp").unlink(missing_ok=True)
             raise
 
         return RenderResponse(
