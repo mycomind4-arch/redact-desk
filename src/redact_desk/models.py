@@ -37,7 +37,7 @@ class ApiKeyRecord(BaseModel):
     id: str
     organization_id: str
     key_prefix: str
-    key_digest: str
+    key_digest: str = Field(repr=False)
     role: AuthRole
     actor_label: str
     active: bool
