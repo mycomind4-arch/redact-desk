@@ -24,6 +24,11 @@ def settings(tmp_path) -> Settings:
     )
 
 
+@pytest.fixture
+def pepper() -> str:
+    return "unit-test-pepper-not-a-credential"
+
+
 @pytest_asyncio.fixture
 async def store(settings: Settings) -> Store:
     instance = Store(settings.database_path)
