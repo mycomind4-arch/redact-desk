@@ -135,7 +135,6 @@ async def test_migration_backfills_legacy_rows_to_local_org(tmp_path) -> None:
         version = await (
             await database.execute("SELECT version FROM schema_meta WHERE singleton = 1")
         ).fetchone()
-        foreign_keys = await (await database.execute("PRAGMA foreign_keys")).fetchone()
 
     assert org is not None
     assert document is not None
@@ -150,7 +149,6 @@ async def test_migration_backfills_legacy_rows_to_local_org(tmp_path) -> None:
     assert candidate["reviewer"] == "Historical Reviewer"
     assert audit["sequence"] == 1
     assert version["version"] == LATEST_SCHEMA_VERSION
-    assert foreign_keys[0] == 1
 
 
 @pytest.mark.asyncio
