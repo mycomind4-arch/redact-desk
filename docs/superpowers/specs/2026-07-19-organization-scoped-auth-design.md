@@ -38,7 +38,7 @@ Reverse-proxy-only authentication is insufficient because RedactDesk itself must
 - Cross-organization resources return `404` to avoid leaking existence.
 - Production environments require this mode.
 
-Credentials are generated with strong randomness. The plaintext value is displayed once by an operator CLI. The database stores only a public lookup prefix and a peppered digest. Verification uses constant-time comparison. Plaintext credentials must never appear in logs, audit payloads, fixtures, or API responses.
+Credentials are generated with strong randomness. The plaintext value is displayed once by an operator CLI. The database stores only a public lookup prefix and a peppered digest. Verification uses constant-time comparison. Plaintext credentials must never appear in logs, audit payloads, committed fixtures, or API responses.
 
 ## Roles
 
@@ -120,7 +120,7 @@ The review request contains only:
 
 It no longer accepts `reviewer`. Request models reject extra fields so an old client cannot override authenticated identity.
 
-Audit events record organization ID, authenticated actor, credential-record ID when applicable, and event-specific data. They never record the plaintext credential or its digest.
+Audit events record organization ID, authenticated actor, credential-record ID when applicable, and event-specific data. User-initiated upload, analysis, review, and render events use the initiating principal as the audit actor. Purely internal maintenance events may use a system actor but must still carry organization scope and, when triggered by a request, the initiating credential-record ID. Audit rows never record plaintext credentials or digests.
 
 ## Store and service boundaries
 
@@ -169,7 +169,7 @@ Startup does not require an active credential because operators may provision on
 
 ## Testing
 
-Authentication tests prove health remains public; every `/v1` route rejects missing credentials; invalid and revoked credentials return `401`; plaintext credential material is absent from persistence and responses; and local mode is rejected in production.
+Authentication tests prove health remains public; every `/v1` route rejects missing credentials; invalid and revoked credentials return `401`; plaintext credential material is absent from persistence and responses; and local mode is rejected in production. Tests generate temporary synthetic credentials at runtime and do not commit reusable credential values.
 
 Authorization tests prove reviewers can perform review work but cannot render or download releases, while release managers can complete the workflow. Caller-supplied reviewer identity must be rejected.
 
