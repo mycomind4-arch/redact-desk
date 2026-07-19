@@ -19,6 +19,9 @@ dependencies = [
   "uvicorn[standard]>=0.34,<1"
 ]
 
+[project.scripts]
+redact-desk-admin = "redact_desk.admin_cli:main"
+
 [project.optional-dependencies]
 engines = [
   "presidio-analyzer @ git+https://github.com/data-privacy-stack/presidio.git@517d13eee659794ed3a55d188752d014be574c2a#subdirectory=presidio-analyzer",
