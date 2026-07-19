@@ -15,6 +15,7 @@ from .models import (
     ReviewRequest,
 )
 from .pdf_tools import analyze_pdf, file_sha256, render_release
+from .storage import StorageLayout
 from .store import Store
 
 
@@ -27,15 +28,16 @@ class RedactionService:
         self.settings = settings
         self.store = store
         self.detector = Detector()
+        self.storage = StorageLayout(settings)
 
-    def original_path(self, document_id: str) -> Path:
-        return self.settings.originals_dir / f"{document_id}.pdf"
+    def original_path(self, organization_id: str, document_id: str) -> Path:
+        return self.storage.original_path(organization_id, document_id)
 
-    def release_path(self, document_id: str) -> Path:
-        return self.settings.releases_dir / f"{document_id}-release.pdf"
+    def release_path(self, organization_id: str, document_id: str) -> Path:
+        return self.storage.release_path(organization_id, document_id)
 
-    def manifest_path(self, document_id: str) -> Path:
-        return self.settings.manifests_dir / f"{document_id}-manifest.json"
+    def manifest_path(self, organization_id: str, document_id: str) -> Path:
+        return self.storage.manifest_path(organization_id, document_id)
 
     async def upload(self, upload: UploadFile) -> DocumentRecord:
         if upload.content_type not in {"application/pdf", "application/octet-stream"}:
