@@ -66,7 +66,8 @@ class Store:
         async with self._connect() as database:
             row = await (
                 await database.execute(
-                    "SELECT id, slug, display_name, active, created_at FROM organizations WHERE slug = ?",
+                    "SELECT id, slug, display_name, active, created_at "
+                    "FROM organizations WHERE slug = ?",
                     (slug,),
                 )
             ).fetchone()
@@ -76,7 +77,8 @@ class Store:
         async with self._connect() as database:
             row = await (
                 await database.execute(
-                    "SELECT id, slug, display_name, active, created_at FROM organizations WHERE id = ?",
+                    "SELECT id, slug, display_name, active, created_at "
+                    "FROM organizations WHERE id = ?",
                     (organization_id,),
                 )
             ).fetchone()
@@ -205,6 +207,19 @@ class Store:
             )
             await database.commit()
 
+    async def list_documents(self, organization_id: str) -> list[DocumentRecord]:
+        async with self._connect() as database:
+            rows = await (
+                await database.execute(
+                    """
+                    SELECT * FROM documents
+                    WHERE organization_id = ? ORDER BY created_at, id
+                    """,
+                    (organization_id,),
+                )
+            ).fetchall()
+        return [DocumentRecord.model_validate(dict(row)) for row in rows]
+
     async def get_document(
         self, organization_id: str, document_id: str
     ) -> DocumentRecord | None:
@@ -216,6 +231,29 @@ class Store:
                 )
             ).fetchone()
         return DocumentRecord.model_validate(dict(row)) if row else None
+
+    async def delete_document(self, organization_id: str, document_id: str) -> bool:
+        async with self._connect() as database:
+            await database.execute("BEGIN IMMEDIATE")
+            try:
+                await database.execute(
+                    "DELETE FROM audit_events WHERE organization_id = ? AND document_id = ?",
+                    (organization_id, document_id),
+                )
+                await database.execute(
+                    "DELETE FROM candidates WHERE organization_id = ? AND document_id = ?",
+                    (organization_id, document_id),
+                )
+                await database.execute(
+                    "DELETE FROM documents WHERE organization_id = ? AND id = ?",
+                    (organization_id, document_id),
+                )
+                changed = await (await database.execute("SELECT changes()" )).fetchone()
+                await database.commit()
+            except Exception:
+                await database.rollback()
+                raise
+        return bool(changed and changed[0])
 
     async def update_document(
         self,
@@ -352,6 +390,26 @@ class Store:
                 )
             await database.commit()
 
+    async def _validate_credential_scope(
+        self,
+        database: aiosqlite.Connection,
+        organization_id: str,
+        credential_id: str | None,
+    ) -> None:
+        if credential_id is None:
+            return
+        key = await (
+            await database.execute(
+                """
+                SELECT 1 FROM api_keys
+                WHERE organization_id = ? AND id = ?
+                """,
+                (organization_id, credential_id),
+            )
+        ).fetchone()
+        if key is None:
+            raise ValueError("Audit credential does not belong to the organization.")
+
     async def append_audit(
         self,
         organization_id: str,
@@ -362,18 +420,7 @@ class Store:
         credential_id: str | None,
     ) -> None:
         async with self._connect() as database:
-            if credential_id is not None:
-                key = await (
-                    await database.execute(
-                        """
-                        SELECT 1 FROM api_keys
-                        WHERE organization_id = ? AND id = ?
-                        """,
-                        (organization_id, credential_id),
-                    )
-                ).fetchone()
-                if key is None:
-                    raise ValueError("Audit credential does not belong to the organization.")
+            await self._validate_credential_scope(database, organization_id, credential_id)
             await database.execute(
                 """
                 INSERT INTO audit_events(
@@ -392,6 +439,98 @@ class Store:
                 ),
             )
             await database.commit()
+
+    async def finalize_render(
+        self,
+        organization_id: str,
+        document_id: str,
+        output_sha256: str,
+        actor: str,
+        payload: dict,
+        credential_id: str | None,
+    ) -> tuple[DocumentRecord, int]:
+        async with self._connect() as database:
+            await database.execute("BEGIN IMMEDIATE")
+            try:
+                await self._validate_credential_scope(
+                    database, organization_id, credential_id
+                )
+                await database.execute(
+                    """
+                    UPDATE documents SET
+                        status = ?, output_sha256 = ?, updated_at = ?
+                    WHERE organization_id = ? AND id = ? AND status = ?
+                    """,
+                    (
+                        DocumentStatus.RENDERED.value,
+                        output_sha256,
+                        utc_now(),
+                        organization_id,
+                        document_id,
+                        DocumentStatus.REVIEWED.value,
+                    ),
+                )
+                changed = await (await database.execute("SELECT changes()" )).fetchone()
+                if changed is None or changed[0] == 0:
+                    raise KeyError(document_id)
+                cursor = await database.execute(
+                    """
+                    INSERT INTO audit_events(
+                        organization_id, document_id, event_type, actor,
+                        credential_id, payload_json, created_at
+                    ) VALUES (?, ?, 'release.rendered', ?, ?, ?, ?)
+                    """,
+                    (
+                        organization_id,
+                        document_id,
+                        actor,
+                        credential_id,
+                        json.dumps(payload, sort_keys=True),
+                        utc_now(),
+                    ),
+                )
+                sequence = int(cursor.lastrowid)
+                await database.commit()
+            except Exception:
+                await database.rollback()
+                raise
+        record = await self.get_document(organization_id, document_id)
+        if record is None:
+            raise KeyError(document_id)
+        return record, sequence
+
+    async def rollback_render(
+        self, organization_id: str, document_id: str, audit_sequence: int
+    ) -> None:
+        async with self._connect() as database:
+            await database.execute("BEGIN IMMEDIATE")
+            try:
+                await database.execute(
+                    """
+                    DELETE FROM audit_events
+                    WHERE sequence = ? AND organization_id = ? AND document_id = ?
+                      AND event_type = 'release.rendered'
+                    """,
+                    (audit_sequence, organization_id, document_id),
+                )
+                await database.execute(
+                    """
+                    UPDATE documents SET
+                        status = ?, output_sha256 = NULL, updated_at = ?
+                    WHERE organization_id = ? AND id = ? AND status = ?
+                    """,
+                    (
+                        DocumentStatus.REVIEWED.value,
+                        utc_now(),
+                        organization_id,
+                        document_id,
+                        DocumentStatus.RENDERED.value,
+                    ),
+                )
+                await database.commit()
+            except Exception:
+                await database.rollback()
+                raise
 
     async def list_audit(self, organization_id: str, document_id: str) -> list[dict]:
         async with self._connect() as database:
