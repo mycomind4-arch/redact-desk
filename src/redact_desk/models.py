@@ -1,7 +1,49 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AuthMode(StrEnum):
+    LOCAL = "local"
+    API_KEY = "api_key"
+
+
+class AuthRole(StrEnum):
+    REVIEWER = "reviewer"
+    RELEASE_MANAGER = "release_manager"
+
+
+class Principal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    organization_id: str
+    organization_slug: str
+    actor: str
+    role: AuthRole
+    credential_id: str | None
+    auth_mode: AuthMode
+
+
+class OrganizationRecord(BaseModel):
+    id: str
+    slug: str
+    display_name: str
+    active: bool
+    created_at: datetime
+
+
+class ApiKeyRecord(BaseModel):
+    id: str
+    organization_id: str
+    key_prefix: str
+    key_digest: str = Field(repr=False)
+    role: AuthRole
+    actor_label: str
+    active: bool
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
 
 
 class DocumentStatus(StrEnum):
@@ -25,6 +67,7 @@ class BoundingBox(BaseModel):
 
 class Candidate(BaseModel):
     id: str
+    organization_id: str
     document_id: str
     page_number: int = Field(ge=1)
     entity_type: str
@@ -39,6 +82,7 @@ class Candidate(BaseModel):
 
 class DocumentRecord(BaseModel):
     id: str
+    organization_id: str
     original_filename: str
     original_sha256: str
     status: DocumentStatus
@@ -55,7 +99,8 @@ class ReviewDecision(BaseModel):
 
 
 class ReviewRequest(BaseModel):
-    reviewer: str = Field(min_length=2, max_length=160)
+    model_config = ConfigDict(extra="forbid")
+
     attestation: str = Field(min_length=10, max_length=500)
     decisions: list[ReviewDecision] = Field(default_factory=list, max_length=1000)
 

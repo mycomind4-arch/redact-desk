@@ -19,6 +19,9 @@ dependencies = [
   "uvicorn[standard]>=0.34,<1"
 ]
 
+[project.scripts]
+redact-desk-admin = "redact_desk.admin_cli:main"
+
 [project.optional-dependencies]
 engines = [
   "presidio-analyzer @ git+https://github.com/data-privacy-stack/presidio.git@517d13eee659794ed3a55d188752d014be574c2a#subdirectory=presidio-analyzer",
@@ -27,6 +30,7 @@ engines = [
   "paddleocr @ git+https://github.com/PaddlePaddle/PaddleOCR.git@211989f046cc1878460f9e65574690c00a127a1a"
 ]
 dev = [
+  "httpx>=0.28,<1",
   "pytest>=8.3,<9",
   "pytest-asyncio>=0.25,<1",
   "ruff>=0.9,<1"

@@ -1,9 +1,8 @@
 from redact_desk.models import DecisionAction, ReviewDecision, ReviewRequest
 
 
-def test_review_requires_named_reviewer_and_attestation() -> None:
+def test_review_requires_attestation_and_decisions() -> None:
     request = ReviewRequest(
-        reviewer="Records Officer",
         attestation="I reviewed the complete document and every proposed candidate.",
         decisions=[
             ReviewDecision(
@@ -14,13 +13,11 @@ def test_review_requires_named_reviewer_and_attestation() -> None:
         ],
     )
 
-    assert request.reviewer == "Records Officer"
     assert request.decisions[0].action == DecisionAction.REDACT
 
 
 def test_zero_candidate_document_can_be_attested() -> None:
     request = ReviewRequest(
-        reviewer="Records Officer",
         attestation="I inspected every page and found no required redactions.",
         decisions=[],
     )
