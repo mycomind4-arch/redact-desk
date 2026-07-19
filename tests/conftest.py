@@ -15,6 +15,7 @@ from redact_desk.models import (
     AuthRole,
     BoundingBox,
     Candidate,
+    DecisionAction,
     DocumentRecord,
     DocumentStatus,
     Principal,
@@ -260,7 +261,7 @@ async def reviewed_document_id(
         candidate_id="reviewed-api-candidate",
     ).model_copy(
         update={
-            "decision": "keep",
+            "decision": DecisionAction.KEEP,
             "reason_code": "PUBLIC",
             "reviewer": "First Reviewer",
         }
