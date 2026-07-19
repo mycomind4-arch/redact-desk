@@ -4,6 +4,7 @@ from pathlib import Path
 
 import aiosqlite
 
+from .migrations import migrate_database
 from .models import Candidate, DocumentRecord, DocumentStatus, ReviewDecision
 
 
@@ -17,51 +18,7 @@ class Store:
 
     async def initialize(self) -> None:
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
-        async with aiosqlite.connect(self.database_path) as database:
-            await database.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS documents (
-                    id TEXT PRIMARY KEY,
-                    original_filename TEXT NOT NULL,
-                    original_sha256 TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    page_count INTEGER,
-                    output_sha256 TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS candidates (
-                    id TEXT PRIMARY KEY,
-                    document_id TEXT NOT NULL,
-                    page_number INTEGER NOT NULL,
-                    entity_type TEXT NOT NULL,
-                    text_preview TEXT NOT NULL,
-                    score REAL NOT NULL,
-                    boxes_json TEXT NOT NULL,
-                    decision TEXT,
-                    reason_code TEXT,
-                    reviewer TEXT,
-                    reviewed_at TEXT,
-                    FOREIGN KEY(document_id) REFERENCES documents(id)
-                );
-
-                CREATE TABLE IF NOT EXISTS audit_events (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    document_id TEXT NOT NULL,
-                    event_type TEXT NOT NULL,
-                    actor TEXT NOT NULL,
-                    payload_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_candidates_document
-                    ON candidates(document_id);
-                CREATE INDEX IF NOT EXISTS idx_audit_document
-                    ON audit_events(document_id, sequence);
-                """
-            )
-            await database.commit()
+        await migrate_database(self.database_path)
 
     async def create_document(self, record: DocumentRecord) -> None:
         async with aiosqlite.connect(self.database_path) as database:
