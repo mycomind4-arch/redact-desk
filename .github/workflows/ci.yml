@@ -23,12 +23,12 @@ jobs:
       - name: Lint
         run: ruff check src tests
       - name: Test
-        shell: bash
-        run: |
-          set +e
-          pytest -q > pytest-output.log 2>&1
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            cat pytest-output.log
-          fi
-          exit "$status"
+        run: pytest -q > pytest-output.log 2>&1
+      - name: Upload pytest failure output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-failure
+          path: pytest-output.log
+          if-no-files-found: error
+          retention-days: 7
