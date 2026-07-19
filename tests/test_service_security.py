@@ -116,6 +116,25 @@ async def test_upload_rolls_back_file_and_metadata_when_audit_fails(
 
 
 @pytest.mark.asyncio
+async def test_upload_file_cleanup_runs_even_if_metadata_rollback_fails(
+    service, reviewer_principal, pdf_upload, monkeypatch
+) -> None:
+    async def fail_audit(*args, **kwargs):
+        raise RuntimeError("audit unavailable")
+
+    async def fail_delete(*args, **kwargs):
+        raise RuntimeError("metadata rollback unavailable")
+
+    monkeypatch.setattr(service.store, "append_audit", fail_audit)
+    monkeypatch.setattr(service.store, "delete_document", fail_delete)
+
+    with pytest.raises(RuntimeError, match="metadata rollback unavailable"):
+        await service.upload(reviewer_principal, pdf_upload())
+
+    assert list(service.settings.originals_dir.rglob("*.pdf")) == []
+
+
+@pytest.mark.asyncio
 async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
     service,
     release_manager_principal,
@@ -166,3 +185,54 @@ async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
     assert not service.manifest_path(organization_id, record.id).exists()
     audit = await service.store.list_audit(organization_id, record.id)
     assert all(item["event_type"] != "release.rendered" for item in audit)
+
+
+@pytest.mark.asyncio
+async def test_render_files_are_removed_even_if_database_rollback_fails(
+    service,
+    release_manager_principal,
+    document_record,
+    candidate_record,
+    monkeypatch,
+) -> None:
+    organization_id = release_manager_principal.organization_id
+    record = document_record(
+        organization_id=organization_id,
+        document_id="doc-render-rollback",
+    ).model_copy(update={"status": DocumentStatus.REVIEWED})
+    await service.store.create_document(organization_id, record)
+    candidate = candidate_record(
+        organization_id=organization_id,
+        document_id=record.id,
+        candidate_id="candidate-render-rollback",
+    ).model_copy(
+        update={
+            "decision": DecisionAction.KEEP,
+            "reason_code": "PUBLIC",
+            "reviewer": "Records Reviewer",
+        }
+    )
+    await service.store.replace_candidates(organization_id, record.id, [candidate])
+    original = service.original_path(organization_id, record.id)
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(b"%PDF-1.4\n")
+
+    def fake_render_release(original_path: Path, output_path: Path, candidates, scale) -> None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"%PDF-rendered")
+
+    def fail_manifest(path: Path, content: str) -> None:
+        raise OSError("manifest unavailable")
+
+    async def fail_rollback(*args, **kwargs):
+        raise RuntimeError("database rollback unavailable")
+
+    monkeypatch.setattr(service_module, "render_release", fake_render_release)
+    monkeypatch.setattr(service, "_write_manifest", fail_manifest)
+    monkeypatch.setattr(service.store, "rollback_render", fail_rollback)
+
+    with pytest.raises(RuntimeError, match="database rollback unavailable"):
+        await service.render(release_manager_principal, record.id)
+
+    assert not service.release_path(organization_id, record.id).exists()
+    assert not service.manifest_path(organization_id, record.id).exists()
