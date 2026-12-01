@@ -12,7 +12,7 @@ services:
       REDACT_DESK_RENDER_SCALE: ${REDACT_DESK_RENDER_SCALE:-2.0}
       REDACT_DESK_LOG_LEVEL: ${REDACT_DESK_LOG_LEVEL:-INFO}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - redact_desk_data:/data
     restart: unless-stopped
