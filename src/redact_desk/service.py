@@ -153,19 +153,11 @@ class RedactionService:
             document_id,
             self.detector,
         )
-        await self.store.replace_candidates(
-            principal.organization_id, document_id, candidates
-        )
-        record = await self.store.update_document(
+        record, candidates = await self.store.finalize_analysis(
             principal.organization_id,
             document_id,
-            status=DocumentStatus.ANALYZED,
-            page_count=page_count,
-        )
-        await self.store.append_audit(
-            principal.organization_id,
-            document_id,
-            "document.analyzed",
+            page_count,
+            candidates,
             principal.actor,
             {
                 "detector": self.detector.name,
@@ -190,29 +182,23 @@ class RedactionService:
         if record.status not in {DocumentStatus.ANALYZED, DocumentStatus.REVIEWED}:
             raise WorkflowError("Document must be analyzed before review.")
 
-        await self.store.apply_decisions(
+        candidates = await self.store.finalize_review(
             principal.organization_id,
             document_id,
             request.decisions,
             principal.actor,
-        )
-        candidates = await self.store.list_candidates(
-            principal.organization_id, document_id
-        )
-        pending = [item for item in candidates if item.decision is None]
-        status = DocumentStatus.REVIEWED if not pending else DocumentStatus.ANALYZED
-        await self.store.update_document(
-            principal.organization_id, document_id, status=status
-        )
-        await self.store.append_audit(
-            principal.organization_id,
-            document_id,
-            "document.review_attested",
             principal.actor,
             {
                 "attestation": request.attestation,
                 "decision_count": len(request.decisions),
-                "pending_count": len(pending),
+                "decisions": [
+                    {
+                        "candidate_id": item.candidate_id,
+                        "action": item.action.value,
+                        "reason_code": item.reason_code,
+                    }
+                    for item in request.decisions
+                ],
             },
             principal.credential_id,
         )

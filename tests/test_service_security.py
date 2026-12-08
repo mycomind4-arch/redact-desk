@@ -299,3 +299,74 @@ def test_manifest_file_is_owner_only_on_posix(service) -> None:
 
     if os.name == "posix":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.asyncio
+async def test_analysis_changes_roll_back_when_audit_insert_fails(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    import aiosqlite
+
+    record = await service.upload(reviewer_principal, pdf_upload())
+    async with service.store._connect() as database:
+        await database.execute(
+            """
+            CREATE TRIGGER fail_analysis_audit BEFORE INSERT ON audit_events
+            WHEN NEW.event_type = 'document.analyzed'
+            BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END
+            """
+        )
+
+    with pytest.raises(aiosqlite.IntegrityError, match="audit unavailable"):
+        await service.analyze(reviewer_principal, record.id)
+
+    unchanged = await service.store.get_document(reviewer_principal.organization_id, record.id)
+    assert unchanged is not None and unchanged.status is DocumentStatus.UPLOADED
+    assert await service.store.list_candidates(reviewer_principal.organization_id, record.id) == []
+    assert await service.store.list_audit(reviewer_principal.organization_id, record.id) == []
+
+
+@pytest.mark.asyncio
+async def test_review_changes_roll_back_when_audit_insert_fails(
+    service, release_manager_principal, document_record, candidate_record
+) -> None:
+    import aiosqlite
+
+    from redact_desk.models import ReviewDecision, ReviewRequest
+
+    organization_id = release_manager_principal.organization_id
+    record = document_record(
+        organization_id=organization_id, document_id="doc-review-atomic"
+    ).model_copy(update={"status": DocumentStatus.ANALYZED})
+    await service.store.create_document(organization_id, record)
+    candidate = candidate_record(
+        organization_id=organization_id,
+        document_id=record.id,
+        candidate_id="candidate-review-atomic",
+    )
+    await service.store.replace_candidates(organization_id, record.id, [candidate])
+    async with service.store._connect() as database:
+        await database.execute(
+            """
+            CREATE TRIGGER fail_review_audit BEFORE INSERT ON audit_events
+            WHEN NEW.event_type = 'document.review_attested'
+            BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END
+            """
+        )
+
+    request = ReviewRequest(
+        attestation="I reviewed the candidate and confirm the decision.",
+        decisions=[
+            ReviewDecision(
+                candidate_id=candidate.id, action=DecisionAction.KEEP, reason_code="PUBLIC"
+            )
+        ],
+    )
+    with pytest.raises(aiosqlite.IntegrityError, match="audit unavailable"):
+        await service.review(release_manager_principal, record.id, request)
+
+    unchanged = await service.store.get_document(organization_id, record.id)
+    candidates = await service.store.list_candidates(organization_id, record.id)
+    assert unchanged is not None and unchanged.status is DocumentStatus.ANALYZED
+    assert candidates[0].decision is None
+    assert await service.store.list_audit(organization_id, record.id) == []

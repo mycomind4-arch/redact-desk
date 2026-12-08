@@ -17,6 +17,7 @@ This document records the controls added for the first production-hardening pass
 - Docker publishes the API on `127.0.0.1` by default, not every host interface.
 - On POSIX hosts, document directories are owner-only (`0700`) and original, release, manifest, and SQLite files are owner-only (`0600`). Existing stored documents are re-secured at application startup.
 - The manifest omits candidate text previews to avoid carrying even partially masked source text into the release evidence bundle.
+- Analysis and review state changes commit atomically with their audit events, so a failed audit write cannot leave unaudited decisions or analysis results.
 - SQLite triggers reject audit-event updates and deletes. A failed render is recorded as a compensating `release.render_rolled_back` event rather than erasing the original `release.rendered` event. Documents with audit history cannot be deleted through the store API.
 
 ## Required deployment settings
