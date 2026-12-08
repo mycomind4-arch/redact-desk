@@ -37,6 +37,20 @@ class StorageLayout:
         if os.name == "posix":
             os.chmod(path.parent, 0o700)
 
+    def secure_existing_files(self, organization_id: str, document_ids: list[str]) -> None:
+        if os.name != "posix":
+            return
+        for document_id in document_ids:
+            paths = (
+                self.original_path(organization_id, document_id),
+                self.release_path(organization_id, document_id),
+                self.manifest_path(organization_id, document_id),
+            )
+            for path in paths:
+                self.ensure_parent(path)
+                if path.is_file():
+                    os.chmod(path, 0o600)
+
     def migrate_legacy_files(self, document_ids: list[str]) -> None:
         for document_id in document_ids:
             document = self._safe_component(document_id)
@@ -58,10 +72,12 @@ class StorageLayout:
                 self._migrate_one(legacy, destination)
 
     def _migrate_one(self, legacy: Path, destination: Path) -> None:
+        self.ensure_parent(destination)
+        if destination.is_file() and os.name == "posix":
+            os.chmod(destination, 0o600)
         if not legacy.exists():
             return
 
-        self.ensure_parent(destination)
         if not destination.exists():
             os.replace(legacy, destination)
             if os.name == "posix":
@@ -69,6 +85,8 @@ class StorageLayout:
             return
 
         if self._sha256(legacy) == self._sha256(destination):
+            if os.name == "posix":
+                os.chmod(destination, 0o600)
             legacy.unlink()
             return
 

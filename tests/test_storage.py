@@ -106,3 +106,20 @@ def test_organization_storage_directory_is_owner_only(settings) -> None:
 
     if os.name == "posix":
         assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+def test_existing_document_files_are_restricted_at_startup(settings) -> None:
+    layout = StorageLayout(settings)
+    original = layout.original_path("org-existing", "doc-existing")
+    release = layout.release_path("org-existing", "doc-existing")
+    manifest = layout.manifest_path("org-existing", "doc-existing")
+    for path in (original, release, manifest):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"private")
+        path.chmod(0o644)
+
+    layout.secure_existing_files("org-existing", ["doc-existing"])
+
+    if os.name == "posix":
+        assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in (original, release, manifest))
+        assert stat.S_IMODE(original.parent.stat().st_mode) == 0o700

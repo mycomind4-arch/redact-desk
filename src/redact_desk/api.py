@@ -100,6 +100,11 @@ def create_app(
         resolved_service.storage.migrate_legacy_files(
             [record.id for record in local_documents]
         )
+        for organization in await resolved_store.list_organizations():
+            documents = await resolved_store.list_documents(organization.id)
+            resolved_service.storage.secure_existing_files(
+                organization.id, [record.id for record in documents]
+            )
         yield
 
     application = FastAPI(

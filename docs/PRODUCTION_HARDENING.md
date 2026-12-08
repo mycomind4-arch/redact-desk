@@ -15,7 +15,7 @@ This document records the controls added for the first production-hardening pass
 - Release and manifest responses use `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
 - API docs and the OpenAPI schema are disabled outside development/test environments.
 - Docker publishes the API on `127.0.0.1` by default, not every host interface.
-- On POSIX hosts, document directories are owner-only (`0700`) and original, release, manifest, and SQLite files are owner-only (`0600`).
+- On POSIX hosts, document directories are owner-only (`0700`) and original, release, manifest, and SQLite files are owner-only (`0600`). Existing stored documents are re-secured at application startup.
 - The manifest omits candidate text previews to avoid carrying even partially masked source text into the release evidence bundle.
 
 ## Required deployment settings
