@@ -1,0 +1,26 @@
+# LLM guidance — redact-desk
+
+## Purpose and boundaries
+RedactDesk is a review-gated PDF redaction service. FastAPI API, PDFium/PDF tooling, SQLite metadata, deterministic and optional Presidio detection, page-coordinate candidates, required human REDACT/KEEP decisions and reasons, append-only audit, rasterized release PDF, and hash manifest. Read README.md and docs/PRODUCTION_HARDENING.md. Never claim detection is exhaustive; inspect every release visually. Keep local auth/dev defaults separate from production auth/storage settings.
+
+## Read first
+- Read `README.md` and referenced production, architecture, security, privacy, and integration documents.
+- Inspect source code, tests, CI, environment examples, and recent commits before asserting current behavior.
+- Distinguish deterministic checks, optional AI, demo data, simulations, and planned integrations.
+
+## Development rules
+1. Trace upload/input → detection/analysis → human review → persistence → output/release.
+2. Make small changes and reuse existing infrastructure; do not add broad new subsystems prematurely.
+3. Preserve hashes, provenance, audit history, and data integrity.
+4. Treat user documents and model output as untrusted; validate and constrain every processing stage.
+5. Require explicit human review for consequential release or external actions.
+6. Run targeted tests and all documented checks that are available; state skipped checks honestly.
+
+## Security and reliability
+- Never commit secrets or real private documents.
+- Do not represent automated detection as complete or certified.
+- Verify actual output files and inspect rendered pages, not just API success codes.
+- Keep development-only authentication and storage settings out of production.
+
+## Precedence
+Project-specific `AGENTS.md`, architecture decisions, security docs, and source contracts take precedence over this supplemental guidance. Report conflicts rather than guessing.
