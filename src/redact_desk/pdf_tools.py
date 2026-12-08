@@ -1,7 +1,7 @@
-from collections import defaultdict
-from hashlib import sha256
 import math
 import os
+from collections import defaultdict
+from hashlib import sha256
 from pathlib import Path
 
 import pdfplumber
@@ -112,7 +112,7 @@ def analyze_pdf(
                     (
                         f"{organization_id}|{document_id}|{page_index + 1}|{detection.start}|"
                         f"{detection.end}|{detection.entity_type}"
-                    ).encode("utf-8")
+                    ).encode()
                 ).hexdigest()[:24]
                 raw = text[detection.start : detection.end]
                 preview = raw[:2] + ("*" * max(3, len(raw) - 2))

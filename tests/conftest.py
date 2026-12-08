@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 
@@ -6,8 +6,8 @@ import pytest
 import pytest_asyncio
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
-from starlette.datastructures import Headers
 from PIL import Image
+from starlette.datastructures import Headers
 
 from redact_desk.api import create_app
 from redact_desk.auth import generate_credential
@@ -111,7 +111,7 @@ def pdf_upload():
 @pytest.fixture
 def document_record():
     def factory(*, organization_id: str, document_id: str) -> DocumentRecord:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         return DocumentRecord(
             id=document_id,
             organization_id=organization_id,

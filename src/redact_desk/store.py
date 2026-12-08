@@ -1,8 +1,8 @@
 import json
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import AsyncIterator
 from uuid import uuid4
 
 import aiosqlite
@@ -19,7 +19,7 @@ from .models import (
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class Store:
@@ -43,7 +43,7 @@ class Store:
             slug=slug,
             display_name=display_name,
             active=True,
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         async with self._connect() as database:
             await database.execute(

@@ -13,7 +13,7 @@ class Detection:
 
 PATTERNS: dict[str, re.Pattern[str]] = {
     "US_SSN": re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)"),
-    "EMAIL_ADDRESS": re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
+    "EMAIL_ADDRESS": re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
     "PHONE_NUMBER": re.compile(
         r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}(?!\d)"
     ),
@@ -55,7 +55,7 @@ class Detector:
                 from presidio_analyzer import AnalyzerEngine
 
                 self._analyzer = AnalyzerEngine()
-            except Exception:
+            except Exception:  # noqa: BLE001 - optional engine failure falls back to deterministic detection.
                 self._analyzer = None
 
     @property

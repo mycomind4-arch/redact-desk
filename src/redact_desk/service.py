@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -90,7 +90,7 @@ class RedactionService:
         finally:
             await upload.close()
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         record = DocumentRecord(
             id=document_id,
             organization_id=principal.organization_id,

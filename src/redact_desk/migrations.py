@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import aiosqlite
 
@@ -47,7 +47,7 @@ async def _migrate_to_v1(database: aiosqlite.Connection) -> None:
         INSERT OR IGNORE INTO organizations(id, slug, display_name, active, created_at)
         VALUES (?, 'local', 'Local Development', 1, ?)
         """,
-        (LOCAL_ORGANIZATION_ID, datetime.now(timezone.utc).isoformat()),
+        (LOCAL_ORGANIZATION_ID, datetime.now(UTC).isoformat()),
     )
 
     legacy_candidates = await _table_exists(database, "candidates")
