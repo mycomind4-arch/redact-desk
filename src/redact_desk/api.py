@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .auth import authenticate_credential
@@ -265,6 +267,13 @@ def create_app(
             )
         except Exception as exc:
             raise handle_error(exc) from exc
+
+    web_dir = Path(__file__).with_name("web")
+    application.mount("/assets", StaticFiles(directory=web_dir), name="assets")
+
+    @application.get("/", include_in_schema=False)
+    async def workspace() -> FileResponse:
+        return FileResponse(web_dir / "index.html", media_type="text/html")
 
     return application
 
