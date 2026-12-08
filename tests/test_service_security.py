@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -188,7 +189,7 @@ async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
         "release.rendered",
         "release.render_rolled_back",
     ]
-    assert audit[1]["payload"]["rolled_back_event_sequence"] == audit[0]["sequence"]
+    assert json.loads(audit[1]["payload_json"])["rolled_back_event_sequence"] == audit[0]["sequence"]
 
 
 @pytest.mark.asyncio
