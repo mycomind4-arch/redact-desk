@@ -164,7 +164,7 @@ async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
     original.parent.mkdir(parents=True, exist_ok=True)
     original.write_bytes(b"%PDF-1.4\n")
 
-    def fake_render_release(original_path: Path, output_path: Path, candidates, scale) -> None:
+    def fake_render_release(original_path: Path, output_path: Path, candidates, scale, **kwargs) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(b"%PDF-rendered")
 
@@ -217,7 +217,7 @@ async def test_render_files_are_removed_even_if_database_rollback_fails(
     original.parent.mkdir(parents=True, exist_ok=True)
     original.write_bytes(b"%PDF-1.4\n")
 
-    def fake_render_release(original_path: Path, output_path: Path, candidates, scale) -> None:
+    def fake_render_release(original_path: Path, output_path: Path, candidates, scale, **kwargs) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(b"%PDF-rendered")
 
@@ -236,3 +236,36 @@ async def test_render_files_are_removed_even_if_database_rollback_fails(
 
     assert not service.release_path(organization_id, record.id).exists()
     assert not service.manifest_path(organization_id, record.id).exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_validates_pdf_structure_and_cleans_rejected_file(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    with pytest.raises(Exception, match="invalid, encrypted, or exceeds"):
+        await service.upload(reviewer_principal, pdf_upload(b"%PDF-1.4\nnot a real PDF"))
+
+    assert list(service.settings.originals_dir.rglob("*.pdf")) == []
+    assert await service.store.list_documents(reviewer_principal.organization_id) == []
+
+
+@pytest.mark.asyncio
+async def test_upload_persists_page_count_after_pdf_preflight(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    record = await service.upload(reviewer_principal, pdf_upload())
+
+    assert record.page_count == 1
+    assert service.original_path(reviewer_principal.organization_id, record.id).exists()
+
+
+@pytest.mark.asyncio
+async def test_analyze_stops_if_original_file_changes_after_upload(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    record = await service.upload(reviewer_principal, pdf_upload())
+    original = service.original_path(reviewer_principal.organization_id, record.id)
+    original.write_bytes(original.read_bytes() + b"tampered")
+
+    with pytest.raises(Exception, match="integrity check failed"):
+        await service.analyze(reviewer_principal, record.id)

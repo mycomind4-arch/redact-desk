@@ -17,7 +17,7 @@ from .models import (
     RenderResponse,
     ReviewRequest,
 )
-from .pdf_tools import analyze_pdf, file_sha256, render_release
+from .pdf_tools import analyze_pdf, file_sha256, render_release, validate_pdf
 from .storage import StorageLayout
 from .store import Store
 
@@ -42,6 +42,11 @@ class RedactionService:
     def manifest_path(self, organization_id: str, document_id: str) -> Path:
         return self.storage.manifest_path(organization_id, document_id)
 
+    @staticmethod
+    def _verify_original(record: DocumentRecord, path: Path) -> None:
+        if not path.is_file() or file_sha256(path) != record.original_sha256:
+            raise WorkflowError("Original document integrity check failed; processing was stopped.")
+
     def _write_manifest(self, path: Path, content: str) -> None:
         self.storage.ensure_parent(path)
         temporary = path.with_name(f".{path.name}.tmp")
@@ -58,19 +63,32 @@ class RedactionService:
         maximum = self.settings.max_upload_mb * 1024 * 1024
         total = 0
 
-        with path.open("wb") as handle:
-            while chunk := await upload.read(1024 * 1024):
-                total += len(chunk)
-                if total > maximum:
-                    handle.close()
-                    path.unlink(missing_ok=True)
-                    raise WorkflowError(f"Upload exceeds {self.settings.max_upload_mb} MB.")
-                handle.write(chunk)
+        try:
+            with path.open("xb") as handle:
+                while chunk := await upload.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > maximum:
+                        raise WorkflowError(f"Upload exceeds {self.settings.max_upload_mb} MB.")
+                    handle.write(chunk)
 
-        with path.open("rb") as handle:
-            if handle.read(5) != b"%PDF-":
-                path.unlink(missing_ok=True)
-                raise WorkflowError("The uploaded file does not have a valid PDF signature.")
+            with path.open("rb") as handle:
+                if handle.read(5) != b"%PDF-":
+                    raise WorkflowError("The uploaded file does not have a valid PDF signature.")
+
+            try:
+                page_count = validate_pdf(
+                    path,
+                    max_pages=self.settings.max_pages,
+                    render_scale=self.settings.render_scale,
+                    max_render_pixels=self.settings.max_render_pixels,
+                )
+            except Exception as exc:
+                raise WorkflowError("The uploaded PDF is invalid, encrypted, or exceeds processing limits.") from exc
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+        finally:
+            await upload.close()
 
         now = datetime.now(timezone.utc)
         record = DocumentRecord(
@@ -79,6 +97,7 @@ class RedactionService:
             original_filename=Path(upload.filename or "document.pdf").name,
             original_sha256=file_sha256(path),
             status=DocumentStatus.UPLOADED,
+            page_count=page_count,
             created_at=now,
             updated_at=now,
         )
@@ -116,8 +135,16 @@ class RedactionService:
         if record.status == DocumentStatus.RENDERED:
             raise WorkflowError("Rendered records cannot be reanalyzed.")
 
+        original_path = self.original_path(principal.organization_id, document_id)
+        self._verify_original(record, original_path)
+        validate_pdf(
+            original_path,
+            max_pages=self.settings.max_pages,
+            render_scale=self.settings.render_scale,
+            max_render_pixels=self.settings.max_render_pixels,
+        )
         page_count, candidates = analyze_pdf(
-            self.original_path(principal.organization_id, document_id),
+            original_path,
             principal.organization_id,
             document_id,
             self.detector,
@@ -200,6 +227,8 @@ class RedactionService:
                 "Every candidate must receive a REDACT or KEEP decision before rendering."
             )
 
+        original_path = self.original_path(principal.organization_id, document_id)
+        self._verify_original(record, original_path)
         output_path = self.release_path(principal.organization_id, document_id)
         manifest_path = self.manifest_path(principal.organization_id, document_id)
         output_path.unlink(missing_ok=True)
@@ -210,10 +239,12 @@ class RedactionService:
         audit_sequence: int | None = None
         try:
             render_release(
-                self.original_path(principal.organization_id, document_id),
+                original_path,
                 output_path,
                 candidates,
                 self.settings.render_scale,
+                max_pages=self.settings.max_pages,
+                max_render_pixels=self.settings.max_render_pixels,
             )
             output_hash = file_sha256(output_path)
             record, audit_sequence = await self.store.finalize_render(
@@ -232,7 +263,10 @@ class RedactionService:
                 "original_sha256": record.original_sha256,
                 "output_sha256": output_hash,
                 "page_count": record.page_count,
-                "decisions": [item.model_dump(mode="json") for item in candidates],
+                "decisions": [
+                    item.model_dump(mode="json", exclude={"text_preview"})
+                    for item in candidates
+                ],
                 "audit": await self.store.list_audit(
                     principal.organization_id, document_id
                 ),

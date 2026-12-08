@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .auth import authenticate_credential
@@ -106,11 +106,35 @@ def create_app(
         title="RedactDesk API",
         version="0.2.0",
         description="Review-gated permanent document redaction.",
+        docs_url="/docs" if resolved_settings.env.strip().lower() in {"development", "test"} else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if resolved_settings.env.strip().lower() in {"development", "test"} else None,
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
     application.state.store = resolved_store
     application.state.service = resolved_service
+
+    @application.middleware("http")
+    async def prevent_sensitive_api_caching(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/v1/"):
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @application.middleware("http")
+    async def enforce_upload_content_length(request: Request, call_next):
+        if request.method == "POST" and request.url.path == "/v1/documents":
+            declared_length = request.headers.get("content-length")
+            if declared_length is not None:
+                try:
+                    too_large = int(declared_length) > resolved_settings.max_upload_mb * 1024 * 1024 + 1024 * 1024
+                except ValueError:
+                    return JSONResponse({"detail": "Invalid Content-Length."}, status_code=400)
+                if too_large:
+                    return JSONResponse({"detail": "Upload exceeds the configured size limit."}, status_code=413)
+        return await call_next(request)
 
     @application.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
@@ -206,7 +230,15 @@ def create_app(
             path = resolved_service.release_path(principal.organization_id, document_id)
             if record.output_sha256 is None or not path.exists():
                 raise WorkflowError("Release has not been rendered.")
-            return FileResponse(path, media_type="application/pdf", filename=path.name)
+            from .pdf_tools import file_sha256
+            if file_sha256(path) != record.output_sha256:
+                raise WorkflowError("Release integrity check failed; download was blocked.")
+            return FileResponse(
+                path,
+                media_type="application/pdf",
+                filename=path.name,
+                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+            )
         except Exception as exc:
             raise handle_error(exc) from exc
 
@@ -220,7 +252,12 @@ def create_app(
             path = resolved_service.manifest_path(principal.organization_id, document_id)
             if not path.exists():
                 raise WorkflowError("Release manifest is not available.")
-            return FileResponse(path, media_type="application/json", filename=path.name)
+            return FileResponse(
+                path,
+                media_type="application/json",
+                filename=path.name,
+                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+            )
         except Exception as exc:
             raise handle_error(exc) from exc
 

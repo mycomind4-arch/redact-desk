@@ -10,7 +10,7 @@ No sample redactions or mock documents are included.
 
 This is an engineering foundation, not a guarantee that every sensitive item will be detected. Automated detection can miss information or produce false positives. A trained reviewer must inspect the complete release copy before disclosure.
 
-The API has no authentication in this first local-only version. Do not expose it to the public internet until authentication, authorization, encrypted object storage, retention controls, and deployment hardening are implemented.
+The API defaults to local authentication for development and binds to loopback in Docker. Production mode requires API-key authentication and explicit database/storage paths. This is an initial hardening baseline, not a certification; keep the service behind TLS and review the deployment checklist in [docs/PRODUCTION_HARDENING.md](docs/PRODUCTION_HARDENING.md).
 
 ## Quick start
 
@@ -25,8 +25,8 @@ The API has no authentication in this first local-only version. Do not expose it
 
 ## What works now
 
-- Searchable-PDF upload with size and signature validation
-- SHA-256 integrity hashes
+- Searchable-PDF upload with streaming size, signature, parser, page-count, and rasterization-budget validation
+- SHA-256 integrity hashes, verified before analysis/render and before release download
 - Original files stored separately and never overwritten
 - Page-coordinate extraction with pdfplumber
 - Presidio integration when the full engine is installed
@@ -35,10 +35,10 @@ The API has no authentication in this first local-only version. Do not expose it
 - Required reviewer identity and reason code
 - Append-only audit events
 - Review-gated release rendering
-- Permanent rasterized redaction output
+- Permanent rasterized redaction output with temporary-file cleanup and atomic finalization
 - Release manifest with original/output hashes
 - SQLite metadata persistence
-- Docker, tests, and GitHub Actions CI
+- Loopback-only Docker port binding by default, tests, and GitHub Actions CI
 
 ## Full engine installation
 
@@ -58,6 +58,10 @@ Docling and PaddleOCR are pinned for the scanned and office-document phase. They
 - src/redact_desk/store.py: metadata and append-only audit persistence
 - upstream.lock.json: exact upstream commit locks
 - THIRD_PARTY_NOTICES.md: license and attribution record
+
+## Production hardening
+
+See [docs/PRODUCTION_HARDENING.md](docs/PRODUCTION_HARDENING.md) for enforced safeguards, required production settings, remaining release gates, and known limitations.
 
 ## Commercial next steps
 
