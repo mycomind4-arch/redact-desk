@@ -40,7 +40,7 @@ def test_validate_pdf_rejects_page_count_over_limit(tmp_path) -> None:
     path = tmp_path / "too-many-pages.pdf"
     path.write_bytes(_pdf_bytes(2))
 
-    with pytest.raises(ValueError, match="2-page limit"):
+    with pytest.raises(ValueError, match="1-page limit"):
         validate_pdf(
             path, max_pages=1, render_scale=1.0, max_render_pixels=1_000_000
         )
