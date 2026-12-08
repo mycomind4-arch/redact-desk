@@ -124,3 +124,18 @@ async def test_authentication_returns_principal_and_revocation_blocks_it(
     assert second_revocation is not None
     assert second_revocation.revoked_at == first_revocation.revoked_at
     assert await authenticate_credential(store, generated.plaintext, pepper) is None
+
+
+@pytest.mark.asyncio
+async def test_database_file_is_owner_only_on_posix(tmp_path) -> None:
+    import os
+    import stat
+
+    from redact_desk.store import Store
+
+    path = tmp_path / "private.db"
+    store = Store(str(path))
+    await store.initialize()
+
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600

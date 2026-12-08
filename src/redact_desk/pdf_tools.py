@@ -190,6 +190,8 @@ def render_release(
             append_images=rest,
             resolution=72 * scale,
         )
+        if os.name == "posix":
+            os.chmod(temporary_path, 0o600)
         os.replace(temporary_path, output_path)
     finally:
         document.close()

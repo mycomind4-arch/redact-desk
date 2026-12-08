@@ -87,6 +87,11 @@ def test_release_is_rasterized_and_redaction_pixels_are_burned_in(tmp_path) -> N
     )
     render_release(source, output, [candidate], 1.0)
 
+    import os
+    import stat
+    if os.name == "posix":
+        assert stat.S_IMODE(output.stat().st_mode) == 0o600
+
     with pdfplumber.open(output) as pdf:
         assert pdf.pages[0].extract_text() in (None, "")
 

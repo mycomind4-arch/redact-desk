@@ -33,7 +33,9 @@ class StorageLayout:
         return self.settings.manifests_dir / organization / f"{document}-manifest.json"
 
     def ensure_parent(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(path.parent, 0o700)
 
     def migrate_legacy_files(self, document_ids: list[str]) -> None:
         for document_id in document_ids:
@@ -62,6 +64,8 @@ class StorageLayout:
         self.ensure_parent(destination)
         if not destination.exists():
             os.replace(legacy, destination)
+            if os.name == "posix":
+                os.chmod(destination, 0o600)
             return
 
         if self._sha256(legacy) == self._sha256(destination):

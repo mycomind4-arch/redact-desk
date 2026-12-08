@@ -1,4 +1,5 @@
 import json
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -34,8 +35,22 @@ class Store:
             yield database
 
     async def initialize(self) -> None:
-        Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        database_path = Path(self.database_path)
+        parent = database_path.parent
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix" and parent not in {Path("."), Path("/"), Path("/tmp"), Path("/var/tmp")}:
+            os.chmod(parent, 0o700)
+        if os.name == "posix":
+            descriptor = os.open(database_path, os.O_CREAT | os.O_RDWR, 0o600)
+            os.close(descriptor)
+            os.chmod(database_path, 0o600)
         await migrate_database(self.database_path)
+        if os.name == "posix":
+            os.chmod(database_path, 0o600)
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(f"{self.database_path}{suffix}")
+                if sidecar.exists():
+                    os.chmod(sidecar, 0o600)
 
     async def create_organization(self, slug: str, display_name: str) -> OrganizationRecord:
         record = OrganizationRecord(

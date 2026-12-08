@@ -51,6 +51,8 @@ class RedactionService:
         self.storage.ensure_parent(path)
         temporary = path.with_name(f".{path.name}.tmp")
         temporary.write_text(content, encoding="utf-8")
+        if os.name == "posix":
+            os.chmod(temporary, 0o600)
         os.replace(temporary, path)
 
     async def upload(self, principal: Principal, upload: UploadFile) -> DocumentRecord:
@@ -65,6 +67,8 @@ class RedactionService:
 
         try:
             with path.open("xb") as handle:
+                if os.name == "posix":
+                    os.chmod(path, 0o600)
                 while chunk := await upload.read(1024 * 1024):
                     total += len(chunk)
                     if total > maximum:

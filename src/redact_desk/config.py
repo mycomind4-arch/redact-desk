@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -61,7 +62,9 @@ class Settings(BaseSettings):
             self.releases_dir,
             self.manifests_dir,
         ):
-            directory.mkdir(parents=True, exist_ok=True)
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.name == "posix" and directory not in {Path("."), Path("/"), Path("/tmp"), Path("/var/tmp")} :
+                os.chmod(directory, 0o700)
 
 
 @lru_cache

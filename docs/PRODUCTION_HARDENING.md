@@ -15,6 +15,7 @@ This document records the controls added for the first production-hardening pass
 - Release and manifest responses use `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
 - API docs and the OpenAPI schema are disabled outside development/test environments.
 - Docker publishes the API on `127.0.0.1` by default, not every host interface.
+- On POSIX hosts, document directories are owner-only (`0700`) and original, release, manifest, and SQLite files are owner-only (`0600`).
 - The manifest omits candidate text previews to avoid carrying even partially masked source text into the release evidence bundle.
 
 ## Required deployment settings
@@ -33,7 +34,7 @@ REDACT_DESK_RENDER_SCALE=2.0
 REDACT_DESK_MAX_RENDER_PIXELS=100000000
 ```
 
-Do not commit `.env`, API keys, peppers, uploaded PDFs, release PDFs, or manifests. Use a secret manager for production secrets. Keep the application behind a TLS-terminating reverse proxy and restrict access to the host and storage volume. The default Compose port binding is loopback-only; if you deliberately change it, preserve an authenticated and TLS-protected ingress boundary.
+Do not commit `.env`, API keys, peppers, uploaded PDFs, release PDFs, or manifests. Use a secret manager for production secrets. Keep the application behind a TLS-terminating reverse proxy with an explicit request-body size limit, and restrict access to the host and storage volume. The default Compose port binding is loopback-only; if you deliberately change it, preserve an authenticated and TLS-protected ingress boundary.
 
 ## Release gates still required
 

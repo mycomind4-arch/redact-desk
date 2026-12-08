@@ -269,3 +269,28 @@ async def test_analyze_stops_if_original_file_changes_after_upload(
 
     with pytest.raises(Exception, match="integrity check failed"):
         await service.analyze(reviewer_principal, record.id)
+
+
+@pytest.mark.asyncio
+async def test_uploaded_original_is_owner_only_on_posix(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    import os
+    import stat
+
+    record = await service.upload(reviewer_principal, pdf_upload())
+    path = service.original_path(reviewer_principal.organization_id, record.id)
+
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_manifest_file_is_owner_only_on_posix(service) -> None:
+    import os
+    import stat
+
+    path = service.manifest_path("org_local", "doc-private")
+    service._write_manifest(path, "{}")
+
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
