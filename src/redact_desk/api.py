@@ -272,6 +272,10 @@ def create_app(
     application.mount("/assets", StaticFiles(directory=web_dir), name="assets")
 
     @application.get("/", include_in_schema=False)
+    async def landing_page() -> FileResponse:
+        return FileResponse(web_dir / "landing.html", media_type="text/html")
+
+    @application.get("/workspace", include_in_schema=False)
     async def workspace() -> FileResponse:
         return FileResponse(web_dir / "index.html", media_type="text/html")
 
