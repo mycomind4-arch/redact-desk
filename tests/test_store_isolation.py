@@ -57,3 +57,45 @@ async def test_document_insert_rejects_scope_mismatch(store, document_record) ->
 
     with pytest.raises(ValueError, match="organization"):
         await store.create_document(second.id, record)
+
+
+@pytest.mark.asyncio
+async def test_document_with_audit_history_cannot_be_deleted(store, document_record) -> None:
+    organization = await store.create_organization("audit-protected", "Audit Protected")
+    record = document_record(organization_id=organization.id, document_id="doc-audit")
+    await store.create_document(organization.id, record)
+    await store.append_audit(
+        organization.id, record.id, "document.created", "test", {}, None
+    )
+
+    with pytest.raises(ValueError, match="audit history"):
+        await store.delete_document(organization.id, record.id)
+
+    assert await store.get_document(organization.id, record.id) == record
+    assert len(await store.list_audit(organization.id, record.id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_audit_events_reject_updates_and_deletes(store, document_record) -> None:
+    import aiosqlite
+
+    organization = await store.create_organization("append-only", "Append Only")
+    record = document_record(organization_id=organization.id, document_id="doc-audit")
+    await store.create_document(organization.id, record)
+    await store.append_audit(
+        organization.id, record.id, "document.created", "test", {}, None
+    )
+
+    async with store._connect() as database:
+        with pytest.raises(aiosqlite.IntegrityError, match="append-only"):
+            await database.execute(
+                "UPDATE audit_events SET actor = 'tampered' WHERE document_id = ?",
+                (record.id,),
+            )
+        with pytest.raises(aiosqlite.IntegrityError, match="append-only"):
+            await database.execute(
+                "DELETE FROM audit_events WHERE document_id = ?",
+                (record.id,),
+            )
+
+    assert len(await store.list_audit(organization.id, record.id)) == 1

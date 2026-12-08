@@ -17,6 +17,7 @@ This document records the controls added for the first production-hardening pass
 - Docker publishes the API on `127.0.0.1` by default, not every host interface.
 - On POSIX hosts, document directories are owner-only (`0700`) and original, release, manifest, and SQLite files are owner-only (`0600`). Existing stored documents are re-secured at application startup.
 - The manifest omits candidate text previews to avoid carrying even partially masked source text into the release evidence bundle.
+- SQLite triggers reject audit-event updates and deletes. A failed render is recorded as a compensating `release.render_rolled_back` event rather than erasing the original `release.rendered` event. Documents with audit history cannot be deleted through the store API.
 
 ## Required deployment settings
 
@@ -42,7 +43,7 @@ Do not commit `.env`, API keys, peppers, uploaded PDFs, release PDFs, or manifes
 - Exercise the full upload → analyze → review → render → download flow with synthetic PDFs, including multi-page, rotated, cropped, malformed, encrypted, and oversized page cases.
 - Independently inspect release PDFs with at least two tools (for example `pdftotext` and `mutool`) to verify that redacted text is not recoverable and that expected non-redacted content remains legible.
 - Add OCR/scanned-document support only after OCR coordinates and confidence are validated against page geometry. Until then, scanned/image-only documents must not be represented as fully analyzed.
-- Add backup/restore and retention/deletion procedures for originals, releases, manifests, and the audit database.
+- Add backup/restore and retention/deletion procedures for originals, releases, manifests, and the audit database. Any future retention workflow must preserve or archive audit evidence rather than deleting it in place.
 - Review dependency vulnerabilities, container image provenance, TLS/proxy configuration, database permissions, volume encryption, and operational monitoring.
 - Perform a threat model and an independent security review before handling real regulated or highly sensitive records.
 

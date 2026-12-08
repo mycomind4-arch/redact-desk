@@ -184,7 +184,11 @@ async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
     assert not service.release_path(organization_id, record.id).exists()
     assert not service.manifest_path(organization_id, record.id).exists()
     audit = await service.store.list_audit(organization_id, record.id)
-    assert all(item["event_type"] != "release.rendered" for item in audit)
+    assert [item["event_type"] for item in audit] == [
+        "release.rendered",
+        "release.render_rolled_back",
+    ]
+    assert audit[1]["payload"]["rolled_back_event_sequence"] == audit[0]["sequence"]
 
 
 @pytest.mark.asyncio

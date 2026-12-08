@@ -251,10 +251,14 @@ class Store:
         async with self._connect() as database:
             await database.execute("BEGIN IMMEDIATE")
             try:
-                await database.execute(
-                    "DELETE FROM audit_events WHERE organization_id = ? AND document_id = ?",
-                    (organization_id, document_id),
-                )
+                audit = await (
+                    await database.execute(
+                        "SELECT 1 FROM audit_events WHERE organization_id = ? AND document_id = ? LIMIT 1",
+                        (organization_id, document_id),
+                    )
+                ).fetchone()
+                if audit is not None:
+                    raise ValueError("Documents with audit history cannot be deleted.")
                 await database.execute(
                     "DELETE FROM candidates WHERE organization_id = ? AND document_id = ?",
                     (organization_id, document_id),
@@ -520,14 +524,19 @@ class Store:
         async with self._connect() as database:
             await database.execute("BEGIN IMMEDIATE")
             try:
-                await database.execute(
-                    """
-                    DELETE FROM audit_events
-                    WHERE sequence = ? AND organization_id = ? AND document_id = ?
-                      AND event_type = 'release.rendered'
-                    """,
-                    (audit_sequence, organization_id, document_id),
-                )
+                rendered_event = await (
+                    await database.execute(
+                        """
+                        SELECT actor, credential_id FROM audit_events
+                        WHERE sequence = ? AND organization_id = ? AND document_id = ?
+                          AND event_type = 'release.rendered'
+                        """,
+                        (audit_sequence, organization_id, document_id),
+                    )
+                ).fetchone()
+                if rendered_event is None:
+                    raise KeyError(audit_sequence)
+
                 await database.execute(
                     """
                     UPDATE documents SET
@@ -540,6 +549,26 @@ class Store:
                         organization_id,
                         document_id,
                         DocumentStatus.RENDERED.value,
+                    ),
+                )
+                changed = await (await database.execute("SELECT changes()")).fetchone()
+                if changed is None or changed[0] == 0:
+                    raise KeyError(document_id)
+
+                await database.execute(
+                    """
+                    INSERT INTO audit_events(
+                        organization_id, document_id, event_type, actor,
+                        credential_id, payload_json, created_at
+                    ) VALUES (?, ?, 'release.render_rolled_back', ?, ?, ?, ?)
+                    """,
+                    (
+                        organization_id,
+                        document_id,
+                        "system:render-rollback",
+                        rendered_event["credential_id"],
+                        json.dumps({"rolled_back_event_sequence": audit_sequence}, sort_keys=True),
+                        utc_now(),
                     ),
                 )
                 await database.commit()
