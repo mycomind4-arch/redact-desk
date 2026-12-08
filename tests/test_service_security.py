@@ -323,7 +323,8 @@ async def test_analysis_changes_roll_back_when_audit_insert_fails(
     unchanged = await service.store.get_document(reviewer_principal.organization_id, record.id)
     assert unchanged is not None and unchanged.status is DocumentStatus.UPLOADED
     assert await service.store.list_candidates(reviewer_principal.organization_id, record.id) == []
-    assert await service.store.list_audit(reviewer_principal.organization_id, record.id) == []
+    audit = await service.store.list_audit(reviewer_principal.organization_id, record.id)
+    assert [item["event_type"] for item in audit] == ["document.uploaded"]
 
 
 @pytest.mark.asyncio
