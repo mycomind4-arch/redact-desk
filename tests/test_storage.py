@@ -1,3 +1,6 @@
+import os
+import stat
+
 import pytest
 
 from redact_desk.migrations import LOCAL_ORGANIZATION_ID
@@ -83,3 +86,40 @@ def test_conflicting_legacy_and_destination_files_fail_closed(settings) -> None:
 
     assert legacy.read_bytes() == b"legacy-content"
     assert destination.read_bytes() == b"different-content"
+
+
+def test_storage_directories_are_owner_only(settings) -> None:
+    settings.ensure_directories()
+    directories = (
+        settings.originals_dir,
+        settings.releases_dir,
+        settings.manifests_dir,
+    )
+    if os.name == "posix":
+        assert all(stat.S_IMODE(path.stat().st_mode) == 0o700 for path in directories)
+
+
+def test_organization_storage_directory_is_owner_only(settings) -> None:
+    layout = StorageLayout(settings)
+    path = layout.original_path("org-private", "doc-private")
+    layout.ensure_parent(path)
+
+    if os.name == "posix":
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+def test_existing_document_files_are_restricted_at_startup(settings) -> None:
+    layout = StorageLayout(settings)
+    original = layout.original_path("org-existing", "doc-existing")
+    release = layout.release_path("org-existing", "doc-existing")
+    manifest = layout.manifest_path("org-existing", "doc-existing")
+    for path in (original, release, manifest):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"private")
+        path.chmod(0o644)
+
+    layout.secure_existing_files("org-existing", ["doc-existing"])
+
+    if os.name == "posix":
+        assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in (original, release, manifest))
+        assert stat.S_IMODE(original.parent.stat().st_mode) == 0o700

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import aiosqlite
 
@@ -14,6 +14,7 @@ async def migrate_database(database_path: str) -> None:
             current = await _schema_version(database)
             if current < 1:
                 await _migrate_to_v1(database)
+            await _create_audit_triggers(database)
             await _verify_schema(database)
             await database.commit()
         except Exception:
@@ -47,7 +48,7 @@ async def _migrate_to_v1(database: aiosqlite.Connection) -> None:
         INSERT OR IGNORE INTO organizations(id, slug, display_name, active, created_at)
         VALUES (?, 'local', 'Local Development', 1, ?)
         """,
-        (LOCAL_ORGANIZATION_ID, datetime.now(timezone.utc).isoformat()),
+        (LOCAL_ORGANIZATION_ID, datetime.now(UTC).isoformat()),
     )
 
     legacy_candidates = await _table_exists(database, "candidates")
@@ -235,6 +236,27 @@ async def _create_indexes(database: aiosqlite.Connection) -> None:
     )
     for statement in statements:
         await database.execute(statement)
+
+
+async def _create_audit_triggers(database: aiosqlite.Connection) -> None:
+    await database.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+        BEFORE UPDATE ON audit_events
+        BEGIN
+            SELECT RAISE(ABORT, 'audit_events is append-only');
+        END
+        """
+    )
+    await database.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+        BEFORE DELETE ON audit_events
+        BEGIN
+            SELECT RAISE(ABORT, 'audit_events is append-only');
+        END
+        """
+    )
 
 
 async def _verify_schema(database: aiosqlite.Connection) -> None:

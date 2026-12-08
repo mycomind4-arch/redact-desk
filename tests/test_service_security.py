@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -164,7 +165,7 @@ async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
     original.parent.mkdir(parents=True, exist_ok=True)
     original.write_bytes(b"%PDF-1.4\n")
 
-    def fake_render_release(original_path: Path, output_path: Path, candidates, scale) -> None:
+    def fake_render_release(original_path: Path, output_path: Path, candidates, scale, **kwargs) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(b"%PDF-rendered")
 
@@ -184,7 +185,11 @@ async def test_manifest_failure_restores_reviewed_state_and_removes_outputs(
     assert not service.release_path(organization_id, record.id).exists()
     assert not service.manifest_path(organization_id, record.id).exists()
     audit = await service.store.list_audit(organization_id, record.id)
-    assert all(item["event_type"] != "release.rendered" for item in audit)
+    assert [item["event_type"] for item in audit] == [
+        "release.rendered",
+        "release.render_rolled_back",
+    ]
+    assert json.loads(audit[1]["payload_json"])["rolled_back_event_sequence"] == audit[0]["sequence"]
 
 
 @pytest.mark.asyncio
@@ -217,7 +222,7 @@ async def test_render_files_are_removed_even_if_database_rollback_fails(
     original.parent.mkdir(parents=True, exist_ok=True)
     original.write_bytes(b"%PDF-1.4\n")
 
-    def fake_render_release(original_path: Path, output_path: Path, candidates, scale) -> None:
+    def fake_render_release(original_path: Path, output_path: Path, candidates, scale, **kwargs) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(b"%PDF-rendered")
 
@@ -236,3 +241,133 @@ async def test_render_files_are_removed_even_if_database_rollback_fails(
 
     assert not service.release_path(organization_id, record.id).exists()
     assert not service.manifest_path(organization_id, record.id).exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_validates_pdf_structure_and_cleans_rejected_file(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    with pytest.raises(Exception, match="invalid, encrypted, or exceeds"):
+        await service.upload(reviewer_principal, pdf_upload(b"%PDF-1.4\nnot a real PDF"))
+
+    assert list(service.settings.originals_dir.rglob("*.pdf")) == []
+    assert await service.store.list_documents(reviewer_principal.organization_id) == []
+
+
+@pytest.mark.asyncio
+async def test_upload_persists_page_count_after_pdf_preflight(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    record = await service.upload(reviewer_principal, pdf_upload())
+
+    assert record.page_count == 1
+    assert service.original_path(reviewer_principal.organization_id, record.id).exists()
+
+
+@pytest.mark.asyncio
+async def test_analyze_stops_if_original_file_changes_after_upload(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    record = await service.upload(reviewer_principal, pdf_upload())
+    original = service.original_path(reviewer_principal.organization_id, record.id)
+    original.write_bytes(original.read_bytes() + b"tampered")
+
+    with pytest.raises(Exception, match="integrity check failed"):
+        await service.analyze(reviewer_principal, record.id)
+
+
+@pytest.mark.asyncio
+async def test_uploaded_original_is_owner_only_on_posix(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    import os
+    import stat
+
+    record = await service.upload(reviewer_principal, pdf_upload())
+    path = service.original_path(reviewer_principal.organization_id, record.id)
+
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_manifest_file_is_owner_only_on_posix(service) -> None:
+    import os
+    import stat
+
+    path = service.manifest_path("org_local", "doc-private")
+    service._write_manifest(path, "{}")
+
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.asyncio
+async def test_analysis_changes_roll_back_when_audit_insert_fails(
+    service, reviewer_principal, pdf_upload
+) -> None:
+    import aiosqlite
+
+    record = await service.upload(reviewer_principal, pdf_upload())
+    async with service.store._connect() as database:
+        await database.execute(
+            """
+            CREATE TRIGGER fail_analysis_audit BEFORE INSERT ON audit_events
+            WHEN NEW.event_type = 'document.analyzed'
+            BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END
+            """
+        )
+
+    with pytest.raises(aiosqlite.IntegrityError, match="audit unavailable"):
+        await service.analyze(reviewer_principal, record.id)
+
+    unchanged = await service.store.get_document(reviewer_principal.organization_id, record.id)
+    assert unchanged is not None and unchanged.status is DocumentStatus.UPLOADED
+    assert await service.store.list_candidates(reviewer_principal.organization_id, record.id) == []
+    audit = await service.store.list_audit(reviewer_principal.organization_id, record.id)
+    assert [item["event_type"] for item in audit] == ["document.uploaded"]
+
+
+@pytest.mark.asyncio
+async def test_review_changes_roll_back_when_audit_insert_fails(
+    service, release_manager_principal, document_record, candidate_record
+) -> None:
+    import aiosqlite
+
+    from redact_desk.models import ReviewDecision, ReviewRequest
+
+    organization_id = release_manager_principal.organization_id
+    record = document_record(
+        organization_id=organization_id, document_id="doc-review-atomic"
+    ).model_copy(update={"status": DocumentStatus.ANALYZED})
+    await service.store.create_document(organization_id, record)
+    candidate = candidate_record(
+        organization_id=organization_id,
+        document_id=record.id,
+        candidate_id="candidate-review-atomic",
+    )
+    await service.store.replace_candidates(organization_id, record.id, [candidate])
+    async with service.store._connect() as database:
+        await database.execute(
+            """
+            CREATE TRIGGER fail_review_audit BEFORE INSERT ON audit_events
+            WHEN NEW.event_type = 'document.review_attested'
+            BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END
+            """
+        )
+
+    request = ReviewRequest(
+        attestation="I reviewed the candidate and confirm the decision.",
+        decisions=[
+            ReviewDecision(
+                candidate_id=candidate.id, action=DecisionAction.KEEP, reason_code="PUBLIC"
+            )
+        ],
+    )
+    with pytest.raises(aiosqlite.IntegrityError, match="audit unavailable"):
+        await service.review(release_manager_principal, record.id, request)
+
+    unchanged = await service.store.get_document(organization_id, record.id)
+    candidates = await service.store.list_candidates(organization_id, record.id)
+    assert unchanged is not None and unchanged.status is DocumentStatus.ANALYZED
+    assert candidates[0].decision is None
+    assert await service.store.list_audit(organization_id, record.id) == []

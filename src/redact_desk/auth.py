@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from .models import (
@@ -62,7 +62,7 @@ async def generate_credential(
         role=role,
         actor_label=actor.strip(),
         active=True,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     await store.create_api_key(record)
     return GeneratedCredential(plaintext=f"{prefix}.{secret}", record=record)

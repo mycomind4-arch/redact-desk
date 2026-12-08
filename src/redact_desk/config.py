@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
     storage_root: str = "./data/files"
     max_upload_mb: int = Field(default=50, ge=1, le=500)
     render_scale: float = Field(default=2.0, ge=1.0, le=4.0)
+    max_pages: int = Field(default=250, ge=1, le=2000)
+    max_render_pixels: int = Field(default=100_000_000, ge=1_000_000, le=2_000_000_000)
     log_level: str = "INFO"
     auth_mode: AuthMode = AuthMode.LOCAL
     api_key_pepper: SecretStr | None = None
@@ -59,7 +62,9 @@ class Settings(BaseSettings):
             self.releases_dir,
             self.manifests_dir,
         ):
-            directory.mkdir(parents=True, exist_ok=True)
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.name == "posix" and directory not in {Path("."), Path("/"), Path("/tmp"), Path("/var/tmp")} :
+                os.chmod(directory, 0o700)
 
 
 @lru_cache

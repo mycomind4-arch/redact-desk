@@ -1,10 +1,12 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from hashlib import sha256
 from io import BytesIO
 
 import pytest
 import pytest_asyncio
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
+from PIL import Image
 from starlette.datastructures import Headers
 
 from redact_desk.api import create_app
@@ -90,7 +92,13 @@ def other_principal() -> Principal:
 
 @pytest.fixture
 def pdf_upload():
-    def factory(content: bytes = b"%PDF-1.4\n% synthetic test\n") -> UploadFile:
+    def factory(content: bytes | None = None) -> UploadFile:
+        if content is None:
+            image = Image.new("RGB", (120, 120), "white")
+            buffer = BytesIO()
+            image.save(buffer, format="PDF")
+            image.close()
+            content = buffer.getvalue()
         return UploadFile(
             file=BytesIO(content),
             filename="source.pdf",
@@ -103,12 +111,12 @@ def pdf_upload():
 @pytest.fixture
 def document_record():
     def factory(*, organization_id: str, document_id: str) -> DocumentRecord:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         return DocumentRecord(
             id=document_id,
             organization_id=organization_id,
             original_filename="source.pdf",
-            original_sha256=f"hash-{document_id}",
+            original_sha256=sha256(b"%PDF-1.4\n").hexdigest(),
             status=DocumentStatus.UPLOADED,
             created_at=now,
             updated_at=now,
