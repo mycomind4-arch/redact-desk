@@ -88,3 +88,17 @@ body{background:radial-gradient(ellipse at 78% 0%,rgba(41,111,174,.16),transpare
 .toast.error{background:#713b45}
 @media(max-width:1050px){.sidebar{width:210px}.main-area{margin-left:210px}.content-wrap{padding:28px 24px}.workspace-grid{grid-template-columns:1fr}.secondary-column{grid-template-columns:1fr 1fr}}
 @media(max-width:720px){.sidebar{background:#101f33;border-bottom:1px solid #263950}.main-area{margin:0}.topbar{padding:0 17px}.content-wrap{padding:23px 15px}.page-heading{display:block}.heading-meta{text-align:left;margin-top:16px}.workflow-strip{overflow:auto;padding:13px}.workflow-step{min-width:105px}.step-connector{min-width:16px;margin:0 7px}.secondary-column{grid-template-columns:1fr}.page-footer{gap:12px;flex-direction:column}.candidate-controls{grid-template-columns:1fr}.panel{padding:17px}}
+
+/* Final workspace polish: shared blue/cyan focus, readable controls, and responsive surfaces */
+:root{--rd-focus:#69d4eb;--rd-action:#318bd0}
+button,a,select,textarea,input{accent-color:#318bd0}
+:focus-visible{outline:2px solid #69d4eb!important;outline-offset:3px}
+.nav-item:hover{background:#183650;color:#f5fbff}
+.btn-primary:focus-visible,.btn-secondary:focus-visible{outline-offset:3px}
+.candidate-card{transition:border-color .18s,box-shadow .18s}
+.candidate-card:focus-within{border-color:#66b9df;box-shadow:0 0 0 3px #66b9df20}
+.candidate-controls select:focus,.attestation-box textarea:focus{outline:2px solid #5bb8df;outline-offset:1px}
+.release-panel{box-shadow:inset 3px 0 #48a9d0}
+.status-row .state-good{color:#1689a7}
+.toast{backdrop-filter:blur(12px)}
+@media(max-width:720px){.topbar{background:rgba(12,27,44,.94);backdrop-filter:blur(14px)}.panel{box-shadow:0 12px 30px #020a1438}.document-stats{gap:0}.document-stats b{font-size:18px}}
